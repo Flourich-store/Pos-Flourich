@@ -3647,7 +3647,7 @@
         const harga = Number(prod[3] || 0);
         const rawFoto = String(prod[4] || '').trim();
 
-        const isMenuOpsional = apakahMenuOpsionalUi(nama); // kartu di grid yang sama, harga diisi kasir
+        const isMenuOpsional = apakahMenuOpsionalUi(nama);
         if (query && !nama.toLowerCase().includes(query)) {
           continue;
         }
@@ -3679,19 +3679,21 @@
           : `<button type="button" class="btn-quick-add" onclick="event.stopPropagation(); quickAddToCart('${id}', 1)" title="Tambah 1 ke keranjang"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>`;
 
         if (isMenuOpsional) {
-          // Harga Menu Opsional mengikuti nilai di dashboard; stok tidak
-          // membatasi karena minuman dibuat sesuai kondisi.
+          // Harga dan stok Menu Opsional mengikuti nilai di spreadsheet.
+          const actionMenuOpsional = isOutOfStock
+            ? `<button type="button" class="btn-quick-add" disabled>Habis</button>`
+            : `<button type="button" class="btn-quick-add" onclick="event.stopPropagation(); tambahMenuOpsional('${id}')" title="Tambah 1 ke keranjang"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>`;
           html += `
-          <div class="product-card menu-opsi-card" data-id="${id}" title="${safeName}">
+          <div class="product-card menu-opsi-card ${isOutOfStock ? 'is-out-of-stock' : ''}" data-id="${id}" title="${safeName}">
             <div class="product-card-img-wrap">
               <img src="${fotoUrl}" class="product-card-img" loading="lazy" decoding="async" alt="${safeName}" onerror="handleImageError(this, '${rawFoto.replace(/'/g, "\\'")}')">
-              <span class="product-card-badge badge-medium">Tanpa stok</span>
+              <span class="product-card-badge ${stokBadgeClass}">${isOutOfStock ? 'Habis' : 'Sisa: ' + stokText}</span>
               ${inCartBadge}
             </div>
             <div class="product-card-body">
               <div class="product-card-title">${nama}</div>
               <div class="product-card-price">Rp ${harga.toLocaleString('id-ID')}</div>
-              <button type="button" class="btn-quick-add" onclick="event.stopPropagation(); tambahMenuOpsional('${id}')" title="Tambah ke keranjang dengan harga dari dashboard"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>
+              ${actionMenuOpsional}
             </div>
           </div>
           `;
@@ -3778,6 +3780,13 @@
 
       if (!Array.isArray(cart)) cart = [];
       const id = String(prod[0]);
+      const stokTersedia = stokUntukTampilan(id, Number(prod[2] || 0)).nilai;
+      const qtyDiKeranjang = cart.reduce(function (total, item) {
+        return String(item && item.id) === id ? total + (Number(item.jumlah) || 0) : total;
+      }, 0);
+      if (qtyDiKeranjang + qty > stokTersedia) {
+        return alert('Stok Menu Opsional tidak mencukupi. Tersedia: ' + stokTersedia + '.');
+      }
 
       // Baris dengan harga sama digabung; harga berbeda tetap jadi baris sendiri.
       const exist = cart.find(function (x) {
@@ -4679,8 +4688,6 @@
           // mengurangi stok secara batch. refreshData(TRUE_SYNC) di latar belakang
           // mengambil angka final; bila server berbeda, angka ikut disesuaikan.
           itemsTerjual.forEach(function (it) {
-            // Menu Opsional tidak punya stok rak: jangan dibuat minus di layar.
-            if (it.opsional === true) return;
             terapkanPerubahanStokLokal(it.id, -Number(it.jumlah || 0));
           });
           refreshData(true, true);

@@ -962,9 +962,33 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       };
     }
 
+    // Periksa idempotensi sebelum validasi stok: checkout yang sukses tetapi
+    // responsnya putus harus bisa diputar ulang meski stok sudah berkurang.
+    const koneksiId = requestData ? ambilKoneksiId(requestData) : null;
+    if (koneksiId) {
+      try {
+        const props = PropertiesService.getScriptProperties();
+        const tercatat = props.getProperty('idem_' + koneksiId);
+        if (tercatat) {
+          Logger.log("prosesCheckout: koneksiId " + koneksiId + " sudah pernah diproses (transaksi " + tercatat + "), kirim ulang hasil lama.");
+          return JSON.parse(tercatat);
+        }
+      } catch (idemErr) {
+        Logger.log("prosesCheckout: gagal cek idempotensi (lanjut normal): " + idemErr);
+      }
+    }
+
     // Harga satuan, HPP & volume diambil dari data produk via Map (O(1) per item).
-    // TANPA validasi stok (stok dikelola manual): penjualan tidak diblokir
-    // meski angka stok di sheet basi. Stok tetap DIKURANGI di akhir proses.
+    // Produk lain tetap mengikuti stok manual; Menu Opsional memakai validasi
+    // stok aktual agar jumlah yang tersedia tidak terjual melebihi stok.
+    const infoUser = _infoUserCheckout(ss.getSheetByName("User"), requestData);
+    if (infoUser.role === ROLE_PENGAWAS) {
+      return {
+        status: "error",
+        message: "Akun " + ROLE_PENGAWAS + " hanya untuk memantau transaksi. Transaksi tidak dapat dibuat dari akun ini."
+      };
+    }
+    const cabangTransaksi = infoUser.cabang;
     const indeksPerId = new Map(); // id produk -> indeks baris di dataProduk
     for (let i = 1; i < dataProduk.length; i++) {
       const kunci = String(ambilKolom(dataProduk[i], petaProduk, 'id', '') || '').trim();
@@ -973,6 +997,8 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
 
     let grandTotal = 0;
     const validatedItems = [];
+    let stokCabangUntukValidasi = null;
+    const menuOpsionalPerId = new Map();
 
     for (const item of cart) {
       const itemId = String(item && item.id != null ? item.id : '').trim();
@@ -993,17 +1019,33 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       }
       const produk = dataProduk[idx];
 
-      // Menu Opsional: minuman tanpa nama menu. Harga jual diisi kasir dan
-      // dikirim di cart (item.harga); harga sheet hanya acuan, BUKAN harga
-      // final. Untuk produk lain, harga tetap wajib dari sheet.
+      // Harga Menu Opsional dari sheet ditampilkan di POS dan dikirim sebagai
+      // item.harga. Produk lain selalu memakai harga dari sheet.
       const namaProdukSheet = String(ambilKolom(produk, petaProduk, 'nama', '') || '').trim();
       let hargaSatuan = ambilKolomAngkaToleran(produk, petaProduk, 'harga', 0);
-      if (apakahMenuOpsional(namaProdukSheet)) {
+      const menuOpsional = apakahMenuOpsional(namaProdukSheet);
+      if (menuOpsional) {
         const hargaKeranjang = parseAngkaToleran(item && item.harga != null ? item.harga : 0);
         if (!Number.isFinite(hargaKeranjang) || hargaKeranjang <= 0) {
           return { status: "error", message: "Harga Menu Opsional harus lebih dari 0." };
         }
         hargaSatuan = Math.round(hargaKeranjang);
+
+        if (stokCabangUntukValidasi === null) {
+          stokCabangUntukValidasi = _stokCabangUntukPayload(ss, cabangTransaksi).stok;
+        }
+        const idStok = String(itemId);
+        const stokCabangAda = Object.prototype.hasOwnProperty.call(stokCabangUntukValidasi, idStok);
+        const stokTersedia = stokCabangAda
+          ? Number(stokCabangUntukValidasi[idStok])
+          : ambilKolomAngkaToleran(produk, petaProduk, 'stok', 0);
+        const ringkasanStok = menuOpsionalPerId.get(itemId) || {
+          nama: namaProdukSheet,
+          tersedia: stokTersedia,
+          diminta: 0
+        };
+        ringkasanStok.diminta += jumlah;
+        menuOpsionalPerId.set(itemId, ringkasanStok);
       }
       const totalHargaItem = hargaSatuan * jumlah;
       grandTotal += totalHargaItem;
@@ -1037,27 +1079,17 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
         totalHarga: totalHargaItem,
         modalSatuan: modalSatuan,
         hppTerbaca: modalSatuan > 0,
-        volumeMl: volumeMl,
-        // Menu Opsional tidak punya stok rak (dibuat saat kondisi tertentu),
-        // jadi stoknya TIDAK dikurangi. Tanpa ini stoknya jadi minus.
-        menuOpsional: apakahMenuOpsional(namaProdukSheet)
+        volumeMl: volumeMl
       });
     }
 
-    // Idempotensi antrian offline: bawaan frontend berupa koneksiId unik per tekanan
-    // tombol. Kalau koneksi putus SETELAH server mencatat transaksi (respon tidak
-    // sampai ke kasir), pengiriman ulang dari antrian lokal TIDAK boleh dobel-catat.
-    const koneksiId = requestData ? ambilKoneksiId(requestData) : null;
-    if (koneksiId) {
-      try {
-        const props = PropertiesService.getScriptProperties();
-        const tercatat = props.getProperty('idem_' + koneksiId);
-        if (tercatat) {
-          Logger.log("prosesCheckout: koneksiId " + koneksiId + " sudah pernah diproses (transaksi " + tercatat + "), kirim ulang hasil lama.");
-          return JSON.parse(tercatat);
-        }
-      } catch (idemErr) {
-        Logger.log("prosesCheckout: gagal cek idempotensi (lanjut normal): " + idemErr);
+    for (const stok of menuOpsionalPerId.values()) {
+      if (stok.diminta > stok.tersedia) {
+        return {
+          status: "error",
+          message: "Stok " + stok.nama + " tidak mencukupi. Tersedia: " +
+            stok.tersedia + ", diminta: " + stok.diminta + "."
+        };
       }
     }
 
@@ -1094,19 +1126,6 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       // belum ada, dan checkout tidak boleh berhenti karenanya.
       const kolomPenting = ['id', 'tanggal', 'namaProduk', 'jumlah', 'totalHarga', 'labaBersih'];
 
-      // Cabang transaksi = cabang milik user di sheet User (bukan kiriman klien).
-      // Role pemantau: akun PENGAWAS hanya membaca. Ditolak SEBELUM baris
-      // penjualan/stok apa pun ditulis, jadi tidak ada transaksi setengah jadi.
-      // Satu kali baca sheet User untuk cabang + role sekaligus.
-      const infoUser = _infoUserCheckout(ss.getSheetByName("User"), requestData);
-      if (infoUser.role === ROLE_PENGAWAS) {
-        return {
-          status: "error",
-          message: "Akun " + ROLE_PENGAWAS + " hanya untuk memantau transaksi. Transaksi tidak dapat dibuat dari akun ini."
-        };
-      }
-
-      const cabangTransaksi = infoUser.cabang;
       const hilangPenting = kolomPenting.filter(f => petaJual.col[f] === undefined);
       if (hilangPenting.length) {
         return {
@@ -1219,10 +1238,9 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       // Stok ikut berkurang: agregasi qty per produk dulu (produk sama bisa
       // muncul beberapa kali di cart), lalu tulis setiap baris TEPAT SEKALI.
       // Rentang baris berurutan digabung menjadi SATU setValues — tanpa
-      // validasi stok (stok manual): tidak memblokir penjualan.
+      // Stok Menu Opsional dan produk lain dikurangi dalam batch setelah validasi.
       const penguranganPerBaris = new Map(); // nomor baris sheet (1-based) -> total qty
       for (const item of validatedItems) {
-        if (item.menuOpsional) continue; // Menu Opsional: tanpa stok rak
         const idx = indeksPerId.get(item.id);
         if (idx !== undefined) {
           const baris = idx + 1; // 0-based -> 1-based
@@ -1260,7 +1278,6 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       // hanya log, transaksi tetap sukses (lihat aturan F-1..F-6).
       const penguranganPerId = new Map();
       for (const item of validatedItems) {
-        if (item.menuOpsional) continue; // Menu Opsional: tanpa stok per cabang
         penguranganPerId.set(item.id, (penguranganPerId.get(item.id) || 0) + item.jumlah);
       }
       const negatifPerId = new Map();
@@ -2869,8 +2886,7 @@ const HEADER_PRODUK_PAYLOAD = ['id', 'nama', 'stok', 'harga', 'foto_url', 'hpp',
 /**
  * Menu Opsional: produk minuman yang dibuat pada kondisi tertentu dan TIDAK
  * punya nama menu. Semua penjualannya dicatat dengan nama ini.
- * Harga jualnya diisi kasir saat transaksi (harga di sheet hanya acuan),
- * karena minumannya bisa berbeda setiap kali dibuat.
+ * Harga dan stok jualnya diatur di sheet Produk dan ditampilkan di POS.
  */
 const NAMA_MENU_OPSIONAL = 'Menu Opsional';
 
@@ -2881,9 +2897,9 @@ function apakahMenuOpsional(nama) {
 
 /**
  * Tulis SATU baris "Menu Opsional" baru di sheet Produk.
- * Nilai awal: Stok 0 (tidak diambil dari rak), Harga 0 (acuan saja, kasir yang
- * mengisi harga jual), HPP 0, foto & volume kosong. ID = angka terbesar + 1
- * supaya tetap sejenis dengan ID produk lain.
+ * Nilai awal: Stok 0, Harga 0, HPP 0, foto & volume kosong. Pengguna harus
+ * mengisi harga dan stok di dashboard sebelum produk dapat dijual.
+ * ID = angka terbesar + 1 supaya tetap sejenis dengan ID produk lain.
  */
 function _tulisBarisMenuOpsional(shProduk, petaProduk, dataProduk) {
   let idTerbesar = 0;

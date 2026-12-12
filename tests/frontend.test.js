@@ -550,7 +550,7 @@ r.suite('Frontend — Mode Switcher & Katalog Grid Produk Foto', () => {
     const respon = {
       produk: [
         ['id', 'nama', 'stok', 'harga', 'foto_url'],
-        ['OPS1', 'Menu Opsional', 0, 18000, '']
+        ['OPS1', 'Menu Opsional', 4, 18000, '']
       ],
       penjualan: [],
       timestamp: 1
@@ -560,14 +560,21 @@ r.suite('Frontend — Mode Switcher & Katalog Grid Produk Foto', () => {
     app.call('renderCatalogGrid');
     const html = dom.window.__elements.productGridContainer.innerHTML;
     r.assertIncludes(html, 'Menu Opsional', 'kartu Menu Opsional tampil');
+    r.assertIncludes(html, 'Sisa: 4', 'stok dari spreadsheet ditampilkan');
+    r.assertNotIncludes(html, 'Tanpa stok', 'label tanpa stok dihapus');
     r.assertIncludes(html, 'Rp 18.000', 'harga spreadsheet ditampilkan');
     r.assertNotIncludes(html, 'inpMenuOpsiHarga', 'input harga dihapus dari kartu');
     r.assertNotIncludes(html, 'Harga awal dari dashboard', 'keterangan input harga dihapus');
 
-    app.call('tambahMenuOpsional', 'OPS1');
+    for (let i = 0; i < 4; i++) app.call('tambahMenuOpsional', 'OPS1');
     const cart = app.get('cart');
     r.assertEq(cart.length, 1, 'Menu Opsional ditambahkan ke keranjang');
     r.assertEq(cart[0].harga, 18000, 'harga keranjang mengikuti spreadsheet');
+    r.assertEq(cart[0].jumlah, 4, 'keranjang tidak melebihi stok tersedia');
+
+    app.call('tambahMenuOpsional', 'OPS1');
+    r.assertEq(cart[0].jumlah, 4, 'penambahan melebihi stok ditolak');
+    r.assertIncludes(dom.alerts.join(' '), 'Stok Menu Opsional tidak mencukupi', 'pesan stok habis ditampilkan');
   });
 
   r.test('tambahMenuOpsional: menolak harga nol dan meminta harga diatur di dashboard', () => {
