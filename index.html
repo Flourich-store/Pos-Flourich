@@ -3713,8 +3713,8 @@
           // jual diisi kasir di kartu ini (di sheet hanya acuan) dan stok
           // tidak membatasi, karena minumannya dibuat sesuai kondisi.
           const hargaAcuan = harga > 0 ? harga : 0;
-          const hargaTampil = hargaAcuan.toLocaleString('id-ID');
-          const nilaiHarga = hargaAcuan > 0 ? ' value="' + hargaAcuan + '"' : '';
+          const hargaTampil = '0';
+          const nilaiHarga = '';
           html += `
           <div class="product-card menu-opsi-card" data-id="${id}" title="${safeName}">
             <div class="product-card-img-wrap">
@@ -3724,7 +3724,7 @@
             </div>
             <div class="product-card-body">
               <div class="product-card-title">${nama}</div>
-              <label class="menu-opsi-label" for="inpMenuOpsiHarga${id}">Harga jual (Rp)${hargaAcuan > 0 ? ' — acuan Rp ' + hargaTampil : ''}</label>
+              <label class="menu-opsi-label" for="inpMenuOpsiHarga${id}">Harga jual (Rp)</label>
               <input type="number" id="inpMenuOpsiHarga${id}" class="menu-opsi-card-harga" min="1" step="500" placeholder="mis. 15000"${nilaiHarga} onclick="event.stopPropagation()" onkeydown="if(event.key==='Enter'){event.preventDefault();tambahMenuOpsional('${id}');}" oninput="document.getElementById('tmpHrf${id}').textContent=Number(this.value||0).toLocaleString('id-ID');">
               <div class="product-card-price">Rp <span id="tmpHrf${id}">${hargaTampil}</span></div>
               <button type="button" class="btn-quick-add" onclick="event.stopPropagation(); tambahMenuOpsional('${id}')" title="Tambah ke keranjang dengan harga yang diisi"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>
