@@ -1899,39 +1899,9 @@
     .login-hint .ic { color: var(--primary); margin-top: 2px; }
     .user-badge .ic { color: var(--faint); }
     .card h3 .ic { color: var(--primary); width: 14px; height: 14px; }
-    /* ===== Menu Opsional: kartu di grid menu, harga diisi kasir di kartu ===== */
+    /* ===== Menu Opsional: kartu di grid menu ===== */
     .menu-opsi-card {
       cursor: default;
-    }
-
-    .menu-opsi-card input.menu-opsi-card-harga {
-      width: 100%;
-      box-sizing: border-box;
-      margin: 2px 0 8px;
-      padding: 7px 8px;
-      border: 1px solid var(--line, #ddd);
-      border-radius: 8px;
-      font: inherit;
-      font-size: 13px;
-    }
-
-    .menu-opsi-card input.menu-opsi-card-harga:focus {
-      outline: 2px solid var(--primary);
-      outline-offset: 0;
-    }
-
-    .menu-opsi-label {
-      display: block;
-      font-size: 11.5px;
-      color: var(--muted);
-      margin: 4px 0 0;
-    }
-
-    .menu-opsi-hint {
-      font-size: 11.5px;
-      line-height: 1.4;
-      color: var(--muted);
-      margin: 4px 0 0;
     }
 
     .cart-item-tag {
@@ -3709,12 +3679,8 @@
           : `<button type="button" class="btn-quick-add" onclick="event.stopPropagation(); quickAddToCart('${id}', 1)" title="Tambah 1 ke keranjang"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>`;
 
         if (isMenuOpsional) {
-          // Menu Opsional sama seperti menu lain di grid. Bedanya: harga
-          // jual memakai harga dashboard sebagai default, kasir boleh mengubah
-          // nilai sebelum ditambahkan ke keranjang, dan stok tidak membatasi.
-          const hargaAcuan = harga > 0 ? harga : 0;
-          const hargaTampil = hargaAcuan.toLocaleString('id-ID');
-          const nilaiHarga = hargaAcuan > 0 ? ' value="' + hargaAcuan + '"' : '';
+          // Harga Menu Opsional mengikuti nilai di dashboard; stok tidak
+          // membatasi karena minuman dibuat sesuai kondisi.
           html += `
           <div class="product-card menu-opsi-card" data-id="${id}" title="${safeName}">
             <div class="product-card-img-wrap">
@@ -3724,11 +3690,8 @@
             </div>
             <div class="product-card-body">
               <div class="product-card-title">${nama}</div>
-              <label class="menu-opsi-label" for="inpMenuOpsiHarga${id}">Harga jual (Rp)</label>
-              <input type="number" id="inpMenuOpsiHarga${id}" class="menu-opsi-card-harga" min="1" step="500" placeholder="mis. 15000"${nilaiHarga} onclick="event.stopPropagation()" onkeydown="if(event.key==='Enter'){event.preventDefault();tambahMenuOpsional('${id}');}" oninput="document.getElementById('tmpHrf${id}').textContent=Number(this.value||0).toLocaleString('id-ID');">
-              <div class="product-card-price">Rp <span id="tmpHrf${id}">${hargaTampil}</span></div>
-              <button type="button" class="btn-quick-add" onclick="event.stopPropagation(); tambahMenuOpsional('${id}')" title="Tambah ke keranjang dengan harga yang diisi"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>
-              <p class="menu-opsi-hint">Harga awal dari dashboard; kasir dapat mengubahnya. Transaksi tercatat sebagai "Menu Opsional".</p>
+              <div class="product-card-price">Rp ${harga.toLocaleString('id-ID')}</div>
+              <button type="button" class="btn-quick-add" onclick="event.stopPropagation(); tambahMenuOpsional('${id}')" title="Tambah ke keranjang dengan harga dari dashboard"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>
             </div>
           </div>
           `;
@@ -3762,7 +3725,7 @@
     // Satu produk minuman tanpa nama menu (baris "Menu Opsional" di sheet
     // Produk). Minumannya dibuat pada kondisi tertentu dan tidak punya nama,
     // jadi semua penjualannya dicatat sebagai "Menu Opsional". Harga jualnya
-    // diisi kasir saat menjual; harga di sheet hanya acuan.
+    // mengikuti harga yang ditetapkan di spreadsheet.
     const NAMA_MENU_OPSIONAL_UI = 'Menu Opsional';
 
     function apakahMenuOpsionalUi(nama) {
@@ -3785,7 +3748,7 @@
     }
 
     /**
-     * Tambah Menu Opsional ke keranjang dengan harga yang diisi kasir.
+     * Tambah Menu Opsional ke keranjang dengan harga dari spreadsheet.
      * Baris ditandai opsional:true supaya tampil sebagai "Menu Opsional" di
      * keranjang dan struk. Stok tidak memblokir karena minuman ini dibuat
      * sesuai kondisi, bukan diambil dari rak.
@@ -3802,14 +3765,12 @@
       }
       if (!prod) return alert('Gagal: produk "Menu Opsional" belum ada di sheet Produk.');
 
-      const idKartu = idDariKartu != null ? String(idDariKartu) : null;
-      const inpHarga = (idKartu && document.getElementById('inpMenuOpsiHarga' + idKartu)) || document.getElementById('inpMenuOpsiHarga');
       const inpQty = document.getElementById('inpMenuOpsiQty');
-      const harga = Number(String(inpHarga && inpHarga.value ? inpHarga.value : '').replace(/[^\d]/g, ''));
+      const harga = Number(String(prod[3] == null ? '' : prod[3]).replace(/[^\d]/g, ''));
       const qty = parseInt(inpQty && inpQty.value ? inpQty.value : '1', 10);
 
       if (!Number.isFinite(harga) || harga <= 0) {
-        return alert('Gagal: isi harga jual Menu Opsional lebih dari 0.');
+        return alert('Gagal: atur harga Menu Opsional lebih dari 0 di dashboard.');
       }
       if (!Number.isFinite(qty) || qty <= 0) {
         return alert('Gagal: Jumlah Menu Opsional harus angka positif.');
@@ -3837,7 +3798,6 @@
         });
       }
 
-      if (inpHarga) inpHarga.value = '';
       if (inpQty) inpQty.value = 1;
       renderCart();
     }

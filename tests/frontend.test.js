@@ -546,7 +546,7 @@ r.suite('Frontend — Mode Switcher & Katalog Grid Produk Foto', () => {
     r.assertIncludes(html, 'quickAddToCart', 'memuat handler quickAddToCart');
   });
 
-  r.test('renderCatalogGrid: Menu Opsional memakai harga dashboard sebagai nilai awal yang bisa diubah', () => {
+  r.test('renderCatalogGrid: Menu Opsional memakai harga spreadsheet tanpa input harga di POS', () => {
     const respon = {
       produk: [
         ['id', 'nama', 'stok', 'harga', 'foto_url'],
@@ -560,9 +560,30 @@ r.suite('Frontend — Mode Switcher & Katalog Grid Produk Foto', () => {
     app.call('renderCatalogGrid');
     const html = dom.window.__elements.productGridContainer.innerHTML;
     r.assertIncludes(html, 'Menu Opsional', 'kartu Menu Opsional tampil');
-    r.assertIncludes(html, 'value="18000"', 'input terisi dari harga dashboard');
-    r.assertIncludes(html, 'Rp <span id="tmpHrfOPS1">18.000</span>', 'harga default ditampilkan');
-    r.assertIncludes(html, 'Harga awal dari dashboard', 'kasir diberi tahu harga bisa diubah');
+    r.assertIncludes(html, 'Rp 18.000', 'harga spreadsheet ditampilkan');
+    r.assertNotIncludes(html, 'inpMenuOpsiHarga', 'input harga dihapus dari kartu');
+    r.assertNotIncludes(html, 'Harga awal dari dashboard', 'keterangan input harga dihapus');
+
+    app.call('tambahMenuOpsional', 'OPS1');
+    const cart = app.get('cart');
+    r.assertEq(cart.length, 1, 'Menu Opsional ditambahkan ke keranjang');
+    r.assertEq(cart[0].harga, 18000, 'harga keranjang mengikuti spreadsheet');
+  });
+
+  r.test('tambahMenuOpsional: menolak harga nol dan meminta harga diatur di dashboard', () => {
+    const respon = {
+      produk: [
+        ['id', 'nama', 'stok', 'harga', 'foto_url'],
+        ['OPS1', 'Menu Opsional', 0, 0, '']
+      ],
+      penjualan: [],
+      timestamp: 1
+    };
+    const { dom, app } = siapkanAplikasi(respon);
+
+    app.call('tambahMenuOpsional', 'OPS1');
+    r.assertEq(app.get('cart').length, 0, 'harga nol tidak masuk keranjang');
+    r.assertIncludes(dom.alerts.join(' '), 'dashboard', 'pengguna diarahkan mengatur harga di dashboard');
   });
 
   r.test('filterCatalogGrid: menyaring produk berdasarkan kata kunci pencarian', () => {
