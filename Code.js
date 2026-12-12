@@ -44,6 +44,20 @@ function doGet(e) {
     .addMetaTag('viewport', 'width=device-width, initial-scale=1')
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }// Router aksi bersama: dipakai doPost DAN doGet (fallback jaringan).
+
+function _ensurePenjualanDiscountColumns(sheet) {
+  const peta = petaKolomPenjualanSheet(sheet);
+  const fields = [
+    { key: 'totalHargaNormal', header: 'Total Harga Normal' },
+    { key: 'totalDiskon', header: 'Total Diskon' }
+  ];
+  for (const field of fields) {
+    if (peta.col[field.key] !== undefined) continue;
+    const col = sheet.getLastColumn() + 1;
+    sheet.getRange(1, col).setValue(field.header);
+  }
+}
+
 // Hanya aksi yang TIDAK mengubah data yang boleh lewat doGet — aksi tulis
 // (prosesCheckout, tambahStokProduk, dsb.) WAJIB lewat POST.
 const AKSI_TULIS = ['prosesCheckout', 'tambahStokProduk'];
@@ -413,8 +427,10 @@ function getProdukData() {
     } catch (e) { }
   }
 
-  // Setiap row dibaca lewat peta header; payload selalu punya 7 kolom
-  // (id, nama, stok, harga, foto_url, hpp, volume_ml) supaya frontend
+  // Setiap row dibaca lewat peta header; payload menambahkan konfigurasi diskon
+  // setelah kolom lama agar indeks yang sudah dipakai UI tetap stabil.
+  // (id, nama, stok, harga, foto_url, hpp, volume_ml, diskon...)
+  // supaya frontend
   // tidak perlu tahu posisi kolom di sheet.
   const result = [headerProdukPayload()];
 
@@ -430,6 +446,9 @@ function getProdukData() {
     const harga = ambilKolomAngkaToleran(row, peta, 'harga', 0);
     let fotoUrl = String(ambilKolom(row, peta, 'foto_url', '') || '').trim();
     const hpp = ambilKolomAngkaToleran(row, peta, 'hpp', 0);
+    const diskonAktif = _diskonProdukAktif(ambilKolom(row, peta, 'diskonAktif', false));
+    const tipeDiskon = String(ambilKolom(row, peta, 'tipeDiskon', '') || '').trim().toUpperCase();
+    const nilaiDiskon = ambilKolomAngkaToleran(row, peta, 'nilaiDiskon', 0);
 
     let volumeMl = ambilKolom(row, peta, 'volume_ml', '');
     if (volumeMl === '' || volumeMl == null) volumeMl = hitungVolumeMl(nama);
@@ -455,7 +474,10 @@ function getProdukData() {
       harga,
       fotoUrl,
       hpp,
-      formatVolumeMl(volumeMl)
+      formatVolumeMl(volumeMl),
+      diskonAktif,
+      tipeDiskon,
+      nilaiDiskon
     ]);
   }
 
@@ -797,6 +819,9 @@ function getInitialData(limitPenjualan, cabang) {
         // foto_url pernah berisi angka Modal batch sisa dan bocor ke
         // Laba Bersih (bug Modal 15.000 vs 50.000 untuk produk yang sama).
         const hppProduk = ambilKolomAngkaToleran(row, petaProduk, 'hpp', 0);
+        const diskonAktif = _diskonProdukAktif(ambilKolom(row, petaProduk, 'diskonAktif', false));
+        const tipeDiskon = String(ambilKolom(row, petaProduk, 'tipeDiskon', '') || '').trim().toUpperCase();
+        const nilaiDiskon = ambilKolomAngkaToleran(row, petaProduk, 'nilaiDiskon', 0);
 
         // volume_ml: kolom volume_ml (G). Kosong -> turunan dari nama supaya
         // produk baru tetap punya volume, tapi kolom aslinya yang diutamakan.
@@ -804,7 +829,10 @@ function getInitialData(limitPenjualan, cabang) {
         if (volumeMl === '' || volumeMl == null) volumeMl = hitungVolumeMl(nama);
         volumeMl = formatVolumeMl(volumeMl);
 
-        produkResult.push([id, nama, stok, harga, fotoUrl, hppProduk, volumeMl]);
+        produkResult.push([
+          id, nama, stok, harga, fotoUrl, hppProduk, volumeMl,
+          diskonAktif, tipeDiskon, nilaiDiskon
+        ]);
       }
 
       // Batch setValues untuk foto_url jika ada yang perlu diperbarui
@@ -990,6 +1018,8 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
     }
 
     let grandTotal = 0;
+    let grandTotalNormal = 0;
+    let grandDiskon = 0;
     const validatedItems = [];
 
     for (const item of cart) {
@@ -1011,9 +1041,23 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       const produk = dataProduk[idx];
       const namaProduk = String(ambilKolom(produk, petaProduk, 'nama', '') || '').trim();
 
-      const hargaSatuan = ambilKolomAngkaToleran(produk, petaProduk, 'harga', 0);
+      const hargaNormalSatuan = ambilKolomAngkaToleran(produk, petaProduk, 'harga', 0);
+      const diskonConfig = _hitungHargaDiskonProduk(
+        hargaNormalSatuan,
+        ambilKolom(produk, petaProduk, 'diskonAktif', false),
+        ambilKolom(produk, petaProduk, 'tipeDiskon', ''),
+        ambilKolom(produk, petaProduk, 'nilaiDiskon', 0)
+      );
+      if (diskonConfig.error) {
+        return { status: "error", message: "Konfigurasi diskon produk " + itemId + " tidak valid: " + diskonConfig.error };
+      }
+      const hargaSatuan = diskonConfig.hargaAkhir;
       const totalHargaItem = hargaSatuan * jumlah;
+      const totalHargaNormalItem = hargaNormalSatuan * jumlah;
+      const totalDiskonItem = diskonConfig.diskonPerUnit * jumlah;
       grandTotal += totalHargaItem;
+      grandTotalNormal += totalHargaNormalItem;
+      grandDiskon += totalDiskonItem;
 
       // HPP = kolom HPP produk (F). TIDAK ada fallback ke kolom lain.
       // Fallback lama ke kolom E adalah sumber bug Modal tidak konsisten:
@@ -1040,7 +1084,11 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
         id: itemId,
         nama: namaProduk,
         jumlah: jumlah,
+        hargaNormalSatuan: hargaNormalSatuan,
         hargaSatuan: hargaSatuan,
+        diskonPerUnit: diskonConfig.diskonPerUnit,
+        totalHargaNormal: totalHargaNormalItem,
+        totalDiskon: totalDiskonItem,
         totalHarga: totalHargaItem,
         modalSatuan: modalSatuan,
         hppTerbaca: modalSatuan > 0,
@@ -1055,7 +1103,7 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
 
     if (String(metode).toUpperCase() === "CASH") {
       finalBayar = parseAngkaToleran(uangDibayar);
-      if (!Number.isFinite(finalBayar) || finalBayar <= 0) {
+      if (!Number.isFinite(finalBayar) || finalBayar < 0 || (finalBayar === 0 && grandTotal > 0)) {
         return { status: "error", message: "Nominal pembayaran CASH tidak valid." };
       }
       uangKembali = finalBayar - grandTotal;
@@ -1074,6 +1122,7 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       // "Jumlah", dan "Laba bersih" TIDAK PERNAH ditulis sama sekali.
       // Sekarang setiap field dipetakan ke indeks kolom yang sesunggunya,
       // dan kolom yang tidak ada di header dilewati (bukan menggeser).
+      _ensurePenjualanDiscountColumns(shPenjualan);
       const petaJual = petaKolomPenjualanSheet(shPenjualan);
       catatPetaPeringatan('prosesCheckout', petaJual);
 
@@ -1103,6 +1152,8 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
         const ada = ringkasanPerProduk.get(item.id);
         if (ada) {
           ada.jumlah += item.jumlah;
+          ada.totalHargaNormal += item.totalHargaNormal;
+          ada.totalDiskon += item.totalDiskon;
           ada.totalHarga += item.totalHarga;
           if (!item.hppTerbaca) ada.hppTerbaca = false;
           continue;
@@ -1113,6 +1164,8 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
           modalSatuan: item.modalSatuan,
           hppTerbaca: item.hppTerbaca === true,
           jumlah: item.jumlah,
+          totalHargaNormal: item.totalHargaNormal,
+          totalDiskon: item.totalDiskon,
           totalHarga: item.totalHarga
         });
       }
@@ -1166,6 +1219,8 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
         hppSatuan: hppSatuanBaris,
         jumlah: totalJumlah,
         totalHarga: grandTotal,
+        totalHargaNormal: grandTotalNormal,
+        totalDiskon: grandDiskon,
         metode: metode,
         uangDibayar: finalBayar,
         uangKembali: uangKembali,
@@ -1261,6 +1316,8 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       status: "success",
       transaksi: transaksi,
       total: grandTotal,
+      totalNormal: grandTotalNormal,
+      totalDiskon: grandDiskon,
       bayar: finalBayar,
       kembali: uangKembali,
       metode: metode
@@ -1939,6 +1996,8 @@ const PETA_KOLOM_PENJUALAN = {
   modal: ['Modal', 'modal'],
   biayaOperasional: ['Biaya Operasional', 'biayaOperasional', 'BO'],
   labaBersih: ['Laba bersih', 'Laba Bersih', 'labaBersih', 'Laba'],
+  totalHargaNormal: ['Total Harga Normal', 'Harga Normal', 'Subtotal Normal', 'totalHargaNormal'],
+  totalDiskon: ['Total Diskon', 'Diskon', 'totalDiskon'],
   // Ditambahkan migrasi multi-cabang di kolom paling KANAN. Peta ini dibaca
   // dari header NYATA, jadi kode tetap jalan baik kolomnya sudah ada maupun
   // belum (lihat susunBarisKolom: field tanpa kolom dilewati, bukan digeser).
@@ -1957,7 +2016,10 @@ const PETA_KOLOM_PRODUK = {
   harga: ['Harga', 'harga', 'Harga Jual'],
   foto_url: ['foto_url', 'Foto URL', 'foto'],
   hpp: ['HPP', 'hpp', 'HPP Satuan'],
-  volume_ml: ['volume_ml', 'Volume (ml)', 'Volume', 'volume']
+  volume_ml: ['volume_ml', 'Volume (ml)', 'Volume', 'volume'],
+  diskonAktif: ['Diskon Aktif', 'diskonAktif'],
+  tipeDiskon: ['Tipe Diskon', 'tipeDiskon'],
+  nilaiDiskon: ['Nilai Diskon', 'nilaiDiskon']
 };
 
 /** Definisi kanonik kolom sheet User + alias header yang diterima. */
@@ -2107,6 +2169,43 @@ function parseAngkaToleran(v) {
   }
   const n = Number(s);
   return Number.isFinite(n) ? n : NaN;
+}
+
+function _diskonProdukAktif(value) {
+  return value === true || ['TRUE', '1', 'YA', 'YES'].indexOf(String(value || '').trim().toUpperCase()) !== -1;
+}
+
+function _hitungHargaDiskonProduk(hargaNormal, rawAktif, rawTipe, rawNilai) {
+  const normal = Number(hargaNormal);
+  if (!Number.isFinite(normal) || normal < 0) {
+    return { error: 'Harga normal tidak valid.' };
+  }
+  const aktif = _diskonProdukAktif(rawAktif);
+  const tipe = String(rawTipe || '').trim().toUpperCase();
+  const nilai = parseAngkaToleran(rawNilai);
+  if (!aktif) {
+    return { aktif: false, tipe: tipe, nilai: Number.isFinite(nilai) ? nilai : 0, hargaAkhir: normal, diskonPerUnit: 0 };
+  }
+  if (tipe !== 'PERSEN' && tipe !== 'NOMINAL') {
+    return { error: 'Tipe diskon harus PERSEN atau NOMINAL.' };
+  }
+  if (!Number.isFinite(nilai) || nilai <= 0) {
+    return { error: 'Nilai diskon harus lebih dari 0.' };
+  }
+  if (tipe === 'PERSEN' && nilai > 100) {
+    return { error: 'Diskon persen maksimal 100%.' };
+  }
+  if (tipe === 'NOMINAL' && nilai > normal) {
+    return { error: 'Diskon nominal tidak boleh melebihi harga normal.' };
+  }
+  const diskonPerUnit = tipe === 'PERSEN' ? Math.round(normal * nilai / 100) : Math.round(nilai);
+  return {
+    aktif: true,
+    tipe: tipe,
+    nilai: nilai,
+    hargaAkhir: normal - diskonPerUnit,
+    diskonPerUnit: diskonPerUnit
+  };
 }
 
 /**
@@ -2835,8 +2934,11 @@ function headerPenjualanPayload() {
   return HEADER_PENJUALAN_PAYLOAD.slice();
 }
 
-/** Header payload produk — id, nama, stok, harga, foto_url, hpp, volume_ml. */
-const HEADER_PRODUK_PAYLOAD = ['id', 'nama', 'stok', 'harga', 'foto_url', 'hpp', 'volume_ml'];
+/** Kolom diskon ditambahkan di akhir supaya indeks payload produk lama tetap stabil. */
+const HEADER_PRODUK_PAYLOAD = [
+  'id', 'nama', 'stok', 'harga', 'foto_url', 'hpp', 'volume_ml',
+  'diskonAktif', 'tipeDiskon', 'nilaiDiskon'
+];
 
 function headerProdukPayload() {
   return HEADER_PRODUK_PAYLOAD.slice();

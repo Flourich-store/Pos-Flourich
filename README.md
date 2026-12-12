@@ -21,6 +21,17 @@ node tests/frontend_antrian.test.js
 node tests/audit_input.test.js
 ```
 
+### Diskon Produk dari Dashboard
+
+Diskon per produk diatur melalui **Kelola Produk** pada dashboard: aktif/nonaktif,
+jenis **Persentase** atau **Nominal**, dan nilainya. POS membaca konfigurasi
+`Diskon Aktif`, `Tipe Diskon`, dan `Nilai Diskon` dari sheet `Produk`; harga
+akhir dihitung ulang oleh backend saat checkout, bukan dipercaya dari browser.
+
+Setiap transaksi baru mencatat `Total Harga Normal` dan `Total Diskon` sebagai
+kolom tambahan di ujung sheet `Penjualan`. Kolom `Total Harga` tetap menyimpan
+jumlah akhir yang dibayar. Data historis tidak diubah.
+
 ### Cakupan pengujian
 
 **Backend (`tests/backend.test.js`) — 12 kasus:**

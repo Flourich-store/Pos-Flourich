@@ -602,6 +602,33 @@ r.suite('Frontend — Mode Switcher & Katalog Grid Produk Foto', () => {
     r.assertIncludes(dom.alerts.join(' '), 'melebihi sisa stok (4)', 'pesan stok habis ditampilkan');
   });
 
+  r.test('diskon persen dan nominal tampil serta diterapkan ke keranjang', () => {
+    const respon = {
+      produk: [
+        ['id', 'nama', 'stok', 'harga', 'foto_url', 'hpp', 'volume_ml', 'diskonAktif', 'tipeDiskon', 'nilaiDiskon'],
+        ['DISC-P', 'Produk Persen', 8, 15000, '', 8000, 250, true, 'PERSEN', 10],
+        ['DISC-N', 'Produk Nominal', 8, 12000, '', 6000, 250, true, 'NOMINAL', 2500]
+      ],
+      penjualan: [],
+      timestamp: 1
+    };
+    const { dom, app } = siapkanAplikasi(respon);
+    app.call('renderCatalogGrid');
+    const html = dom.window.__elements.productGridContainer.innerHTML;
+    r.assertIncludes(html, 'Rp 13.500', 'harga setelah diskon persen');
+    r.assertIncludes(html, 'Hemat Rp 1.500', 'label hemat persen');
+    r.assertIncludes(html, 'Rp 9.500', 'harga setelah diskon nominal');
+
+    app.call('quickAddToCart', 'DISC-P', 2);
+    app.call('quickAddToCart', 'DISC-N', 1);
+    const cart = app.get('cart');
+    r.assertEq(cart[0].total, 27000, 'harga persen masuk keranjang');
+    r.assertEq(cart[0].totalHargaNormal, 30000, 'subtotal normal item persen');
+    r.assertEq(cart[0].totalDiskon, 3000, 'diskon total item persen');
+    r.assertEq(cart[1].total, 9500, 'harga nominal masuk keranjang');
+    r.assertEq(cart[1].totalDiskon, 2500, 'diskon total item nominal');
+  });
+
   r.test('quickAddToCart: menolak produk yang stok spreadsheet-nya nol', () => {
     const respon = {
       produk: [

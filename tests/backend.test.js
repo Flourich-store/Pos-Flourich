@@ -56,6 +56,78 @@ r.suite('Backend — prosesCheckout (alur normal)', () => {
     r.assertEq(res.total, 14000, 'total');
   });
 
+  r.test('diskon persen dihitung dari sheet, bukan total kiriman frontend, lalu diaudit di Penjualan', () => {
+    const produk = [
+      ['ID Produk', 'Nama Produk', 'Stok', 'Harga', 'foto_url', 'HPP', 'volume_ml', 'Diskon Aktif', 'Tipe Diskon', 'Nilai Diskon'],
+      ['1', 'Semangci 250 ml', 50, 15000, '', 7500, 250, true, 'PERSEN', 10]
+    ];
+    const { backend, spreadsheet } = setupBackend(null, produk);
+    const result = backend.prosesCheckout(
+      [{ id: '1', jumlah: 2, total: 1 }],
+      'CASH',
+      30000
+    );
+
+    r.assertEq(result.status, 'success', 'checkout sukses');
+    r.assertEq(result.total, 27000, 'harga akhir dari diskon 10%');
+    r.assertEq(result.totalNormal, 30000, 'subtotal normal');
+    r.assertEq(result.totalDiskon, 3000, 'total diskon');
+    r.assertEq(result.kembali, 3000, 'kembalian dihitung dari harga setelah diskon');
+    const rows = spreadsheet.__penjualan.__rows();
+    const header = rows[0];
+    r.assertEq(rows[1][header.indexOf('Total Harga')], 27000, 'Total Harga tetap total akhir');
+    r.assertEq(rows[1][header.indexOf('Total Harga Normal')], 30000, 'kolom audit harga normal');
+    r.assertEq(rows[1][header.indexOf('Total Diskon')], 3000, 'kolom audit nilai diskon');
+
+    const initialData = backend.getInitialData(60);
+    r.assertEq(initialData.produk[1][7], true, 'status diskon diteruskan ke POS');
+    r.assertEq(initialData.produk[1][8], 'PERSEN', 'tipe diskon diteruskan ke POS');
+    r.assertEq(initialData.produk[1][9], 10, 'nilai diskon diteruskan ke POS');
+  });
+
+  r.test('diskon nominal diterapkan dan konfigurasi di atas harga ditolak', () => {
+    const produk = [
+      ['ID Produk', 'Nama Produk', 'Stok', 'Harga', 'Diskon Aktif', 'Tipe Diskon', 'Nilai Diskon'],
+      ['1', 'Produk Nominal', 10, 12000, true, 'NOMINAL', 2500]
+    ];
+    const { backend, spreadsheet } = setupBackend(null, produk);
+    const result = backend.prosesCheckout([{ id: '1', jumlah: 1 }], 'QRIS', 0);
+    r.assertEq(result.status, 'success', 'diskon nominal sukses');
+    r.assertEq(result.total, 9500, 'harga akhir nominal');
+    r.assertEq(result.totalDiskon, 2500, 'total nominal diskon');
+
+    spreadsheet.__produk.getRange(2, 7).setValue(12001);
+    const rejected = backend.prosesCheckout([{ id: '1', jumlah: 1 }], 'QRIS', 0);
+    r.assertEq(rejected.status, 'error', 'nominal melebihi harga ditolak');
+    r.assertIncludes(rejected.message, 'tidak valid', 'pesan konfigurasi');
+  });
+
+  r.test('diskon persentase tidak valid diblokir sebelum transaksi atau stok berubah', () => {
+    const produk = [
+      ['ID Produk', 'Nama Produk', 'Stok', 'Harga', 'Diskon Aktif', 'Tipe Diskon', 'Nilai Diskon'],
+      ['1', 'Produk Invalid', 10, 12000, true, 'PERSEN', 101]
+    ];
+    const { backend, spreadsheet } = setupBackend(null, produk);
+    const result = backend.prosesCheckout([{ id: '1', jumlah: 1 }], 'QRIS', 0);
+    r.assertEq(result.status, 'error', 'konfigurasi ditolak');
+    r.assertEq(spreadsheet.__penjualan.__rows().length, 1, 'tidak ada transaksi ditulis');
+    r.assertEq(spreadsheet.__produk.__rows()[1][2], 10, 'stok tidak berubah');
+  });
+
+  r.test('diskon 100% dapat diselesaikan dengan pembayaran CASH nol', () => {
+    const produk = [
+      ['ID Produk', 'Nama Produk', 'Stok', 'Harga', 'Diskon Aktif', 'Tipe Diskon', 'Nilai Diskon'],
+      ['1', 'Produk Gratis', 2, 10000, true, 'PERSEN', 100]
+    ];
+    const { backend, spreadsheet } = setupBackend(null, produk);
+    const result = backend.prosesCheckout([{ id: '1', jumlah: 1 }], 'CASH', 0);
+    r.assertEq(result.status, 'success', 'checkout gratis berhasil');
+    r.assertEq(result.total, 0, 'total akhir nol');
+    r.assertEq(result.totalNormal, 10000, 'harga normal tetap tercatat');
+    r.assertEq(result.totalDiskon, 10000, 'diskon penuh tercatat');
+    r.assertEq(spreadsheet.__penjualan.__rows()[1][6], 0, 'sheet mencatat total akhir nol');
+  });
+
   r.test('cart bukan array / kosong -> error, tanpa crash', () => {
     const { backend } = setupBackend();
 
@@ -415,7 +487,7 @@ r.suite('Regresi Skema Penjualan — writer berbasis NAMA HEADER (Fix 3)', () =>
     const rows = spreadsheet.__penjualan.__rows();
     r.assertEq(rows.length, sebelum + 1, 'tepat 1 baris baru');
     const t = rows[sebelum];
-    r.assertEq(t.length, 13, 'baris selebar header');
+    r.assertEq(t.length, 15, 'baris mencakup dua kolom audit baru di ujung');
     r.assertEq(t[3], 350, 'kolom D Volume (ml) = 350 (dari kolom volume_ml produk)');
     r.assertEq(t[4], 9000, 'kolom E HPP Satuan = 9000');
     r.assertEq(t[5], 2, 'kolom F Jumlah = 2 (BUKAN volume)');
@@ -473,12 +545,11 @@ r.suite('Regresi Skema Penjualan — writer berbasis NAMA HEADER (Fix 3)', () =>
     );
     r.assertEq(res.status, 'success', 'tetap boleh jalan');
     const t = spreadsheet.__penjualan.__rows()[1];
-    // Lebar baris mengikuti LEBAR BACA header, yaitu max(getMaxColumns(), 13).
-    // getRange(1,1,1,13) di Sheets asli mengembalikan 13 sel walau header cuma
-    // menamai 11, jadi baris ternilai 13 juga di produksi - yang penting
-    // semua sel di luar 11 kolom itu KOSONG, bukan berisi data karangan.
-    r.assertEq(t.length, 13, 'lebar baris = max(getMaxColumns(), 13)');
-    r.assertEq(t.slice(11).join(''), '', 'tidak ada isi di kolom yang tidak dinamai header');
+    // Dua kolom audit diskon ditambahkan sesudah header lama; kolom inti tetap
+    // utuh dan nilai audit hanya menempati kolom yang kini memiliki nama.
+    r.assertEq(t.length, 13, 'header lama tetap utuh dengan dua kolom audit di ujung');
+    r.assertEq(t[11], 28000, 'Total Harga Normal dicatat di kolom audit pertama');
+    r.assertEq(t[12], 0, 'Total Diskon nol untuk transaksi tanpa diskon');
     r.assertEq(t[2], 'Semangci 350 ml', 'Nama Produk di idx 2');
     r.assertEq(t[3], 2, 'Jumlah di idx 3 (bukan volume)');
     r.assertEq(t[4], 28000, 'Total Harga di idx 4');
@@ -642,7 +713,7 @@ r.suite('Regresi Skema Penjualan — HPP & Volume dari sheet Produk (Fix 3 + Fix
     const p = backend.getProdukData();
     const byId = {};
     p.slice(1).forEach(x => { byId[x[0]] = x; });
-    r.assertEq(p[0].length, 7, 'payload produk 7 kolom (ada volume_ml)');
+    r.assertEq(p[0].length, 10, 'payload produk menambahkan diskon setelah 7 kolom lama');
     r.assertEq(byId['SL0001'][6], 250, 'Semangci 250 ml');
     r.assertEq(byId['SL0002'][6], 350, 'Semangci 350 ml');
     r.assertEq(byId['SL0003'][6], 500, 'Semangci 500 ml');
@@ -1430,7 +1501,7 @@ r.suite('Diagnostik - rencanaBackfillKolomBaru (staging N..R, DRY-RUN)', () => {
     for (const f of KOLOM_INTI) {
       r.assertEq(peta.col[f], KOLOM_INTI.indexOf(f), '"' + f + '" tetap di indeks ' + KOLOM_INTI.indexOf(f));
     }
-    r.assertEq(Object.keys(petas).length, KOLOM_INTI.length + 1, '13 field inti + cabang di peta');
+    r.assertEq(Object.keys(petas).length, KOLOM_INTI.length + 3, '13 field inti + cabang + dua kolom diskon di peta');
     r.assertEq(peta.ambigu.length, 0, '0 ambiguitas dengan 5 kolom tambahan');
 
     // Tidak boleh ada field inti yang TerISI oleh kolom staging.
@@ -1974,7 +2045,7 @@ r.suite('Backend — kolom Cabang (Fase 1, fail-open)', () => {
 
   const CART = [{ id: '1', nama: 'Semangci 250 ml', jumlah: 2, total: 30000 }];
 
-  r.test('sheet Penjualan BELUM punya kolom Cabang -> transaksi tetap jalan, 13 kolom', () => {
+  r.test('sheet Penjualan BELUM punya kolom Cabang -> transaksi tetap jalan, kolom audit ditambahkan', () => {
     const { backend, spreadsheet } = setupBackend();
 
     const res = backend.prosesCheckout(CART, 'CASH', 50000);
@@ -1982,11 +2053,12 @@ r.suite('Backend — kolom Cabang (Fase 1, fail-open)', () => {
     const baris = spreadsheet.__penjualan.__rows();
     r.assertEq(res.status, 'success', 'transaksi sukses tanpa kolom Cabang');
     r.assertEq(baris.length, 2, '1 baris penjualan baru');
-    r.assertEq(baris[1].length, 13, 'baris tetap 13 kolom (tidak digeser)');
+    r.assertEq(baris[1].length, 15, 'dua kolom audit baru di ujung, tanpa menggeser kolom inti');
     r.assertEq(baris[1][5], 2, 'Jumlah tetap di kolom F');
     r.assertEq(baris[1][6], 30000, 'Total Harga tetap di kolom G');
     r.assertEq(baris[1][9], 20000, 'Uang Kembali tetap di kolom J');
-    r.assertEq(spreadsheet.__penjualan.__rows()[0].length, 13, 'header tidak berubah');
+    r.assertEq(spreadsheet.__penjualan.__rows()[0][13], 'Total Harga Normal', 'header harga normal ditambahkan di ujung');
+    r.assertEq(spreadsheet.__penjualan.__rows()[0][14], 'Total Diskon', 'header diskon ditambahkan di ujung');
   });
 
   r.test('ada kolom Cabang -> terisi dari Cabang user yang checkout', () => {
@@ -2016,9 +2088,11 @@ r.suite('Backend — kolom Cabang (Fase 1, fail-open)', () => {
     backend.prosesCheckout(CART, 'CASH', 50000, { username: 'kasir' });
 
     const baris = spreadsheet.__penjualan.__rows()[1];
-    r.assertEq(baris.length, 19, 'baris selebar header (19 kolom)');
+    r.assertEq(baris.length, 21, 'dua kolom audit ditempatkan sesudah header Cabang');
     r.assertEq(baris[18], 'CABANG-2', 'Cabang di kolom S');
     for (let i = 13; i <= 17; i++) r.assertEq(baris[i], '', 'kolom staging ' + (i + 1) + ' tetap kosong');
+    r.assertEq(baris[19], 30000, 'subtotal normal berada setelah kolom staging');
+    r.assertEq(baris[20], 0, 'diskon nol berada setelah kolom staging');
   });
 
   r.test('username tidak dikenal -> PUSAT, transaksi tetap sukses', () => {

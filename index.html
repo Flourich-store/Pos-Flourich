@@ -11,7 +11,7 @@
   <!-- Penanda versi halaman: dipakai self-check di blok script bawah untuk
        auto-reload bila browser mobile masih menyimpan HTML lama (GitHub Pages
        meng-cache 10 menit). Naikkan BERSAMAAN dengan VERSI_HTML tiap rilis. -->
-  <meta name="app-version" content="101">
+  <meta name="app-version" content="102">
 
   <link rel="icon" type="image/png" sizes="192x192"
     href="https://lh3.googleusercontent.com/d/1kbCU9E4sSQTdBylR24DFnRvsX1cAT">
@@ -2409,7 +2409,7 @@
     // berkurang setelah checkout" di HP: perangkat menjalankan kode tua tanpa
     // sadar. Bila versi di server lebih baru dari versi yang berjalan, muat
     // ulang SEKALI otomatis. Penanda versi = <meta name="app-version">.
-    const VERSI_HTML = 101;
+    const VERSI_HTML = 102;
     function periksaVersiHalaman() {
       try {
         if (window.location.protocol === 'file:') return; // mode lokal: tidak relevan
@@ -3607,6 +3607,37 @@
       renderCatalogGrid();
     }
 
+    function infoHargaProduk(prod) {
+      const hargaNormal = Number(prod && prod[3] || 0);
+      const aktif = prod && (prod[7] === true || ['TRUE', '1', 'YA', 'YES'].includes(String(prod[7] || '').trim().toUpperCase()));
+      const tipe = String(prod && prod[8] || '').trim().toUpperCase();
+      const nilai = Number(prod && prod[9] || 0);
+      if (!aktif || !Number.isFinite(hargaNormal) || !Number.isFinite(nilai) || nilai <= 0) {
+        return { hargaNormal: hargaNormal, harga: hargaNormal, diskon: 0 };
+      }
+      if ((tipe !== 'PERSEN' && tipe !== 'NOMINAL') || (tipe === 'PERSEN' && nilai > 100) || (tipe === 'NOMINAL' && nilai > hargaNormal)) {
+        return { hargaNormal: hargaNormal, harga: hargaNormal, diskon: 0 };
+      }
+      const diskon = tipe === 'PERSEN' ? Math.round(hargaNormal * nilai / 100) : Math.round(nilai);
+      return { hargaNormal: hargaNormal, harga: hargaNormal - diskon, diskon: diskon };
+    }
+
+    function buatItemKeranjang(prod, jumlah) {
+      const harga = infoHargaProduk(prod);
+      return {
+        id: prod[0],
+        nama: prod[1],
+        jumlah: jumlah,
+        total: jumlah * harga.harga,
+        hpp: Number(prod[5] ?? 0),
+        hargaNormalSatuan: harga.hargaNormal,
+        hargaSatuan: harga.harga,
+        diskonPerUnit: harga.diskon,
+        totalHargaNormal: jumlah * harga.hargaNormal,
+        totalDiskon: jumlah * harga.diskon
+      };
+    }
+
     function renderCatalogGrid() {
       const container = document.getElementById('productGridContainer');
       if (!container) return;
@@ -3626,7 +3657,7 @@
         const id = String(prod[0] || '');
         const nama = String(prod[1] || '');
         const stok = Number(prod[2] || 0);
-        const harga = Number(prod[3] || 0);
+        const harga = infoHargaProduk(prod);
         const rawFoto = String(prod[4] || '').trim();
 
         if (query && !nama.toLowerCase().includes(query)) {
@@ -3668,7 +3699,10 @@
             </div>
             <div class="product-card-body">
               <div class="product-card-title">${nama}</div>
-              <div class="product-card-price">Rp ${harga.toLocaleString('id-ID')}</div>
+              <div class="product-card-price">${harga.diskon > 0
+                ? `<span style="text-decoration:line-through;color:var(--muted);font-size:12px;">Rp ${harga.hargaNormal.toLocaleString('id-ID')}</span> `
+                : ''}Rp ${harga.harga.toLocaleString('id-ID')}</div>
+              ${harga.diskon > 0 ? `<div class="cart-item-sub" style="color:#15803d;">Hemat Rp ${harga.diskon.toLocaleString('id-ID')} / pcs</div>` : ''}
               ${actionBtn}
             </div>
           </div>
@@ -3730,10 +3764,16 @@
       }
 
       if (exist) {
+        const harga = infoHargaProduk(prod);
         exist.jumlah = targetQty;
-        exist.total = targetQty * prod[3];
+        exist.hargaNormalSatuan = harga.hargaNormal;
+        exist.hargaSatuan = harga.harga;
+        exist.diskonPerUnit = harga.diskon;
+        exist.total = targetQty * harga.harga;
+        exist.totalHargaNormal = targetQty * harga.hargaNormal;
+        exist.totalDiskon = targetQty * harga.diskon;
       } else {
-        cart.push({ id: id, nama: prod[1], jumlah: tambahQty, total: tambahQty * prod[3], hpp: Number(prod[5] ?? 0) });
+        cart.push(buatItemKeranjang(prod, tambahQty));
       }
 
       renderCart();
@@ -3795,11 +3835,11 @@
           const stokProd = Number(data[i][2] || 0);
           const stokInfo = stokUntukTampilan(idProd, stokProd);
           const stokTampil = stokInfo.nilai;
-          const hargaProd = Number(data[i][3] || 0);
+          const hargaProd = infoHargaProduk(data[i]);
           const rawFoto = String(data[i][4] || '').trim();
 
           selHTML += `
-            <option value="${idProd}">${namaProd} - Rp ${hargaProd.toLocaleString('id-ID')} (Stok: ${stokTampil})</option>
+            <option value="${idProd}">${namaProd} - Rp ${hargaProd.harga.toLocaleString('id-ID')}${hargaProd.diskon > 0 ? ' (normal Rp ' + hargaProd.hargaNormal.toLocaleString('id-ID') + ')' : ''} (Stok: ${stokTampil})</option>
           `;
 
           let tombolAksi = '';
@@ -3827,7 +3867,7 @@
               </td>
               <td><span class="product-title">${namaProd}</span></td>
               <td><span class="${stokBadgeClass}" title="${String(stokInfo.judul).replace(/"/g, '&quot;')}">${stokTampil}</span></td>
-              <td><span class="price-text">Rp ${hargaProd.toLocaleString('id-ID')}</span></td>
+              <td><span class="price-text">${hargaProd.diskon > 0 ? '<s>Rp ' + hargaProd.hargaNormal.toLocaleString('id-ID') + '</s> ' : ''}Rp ${hargaProd.harga.toLocaleString('id-ID')}</span></td>
               <td>${tombolAksi}</td>
             </tr>
           `;
@@ -4332,11 +4372,17 @@
       if (exist) {
         if ((exist.jumlah + qty) > prod[2]) return alert('Gagal: Total keranjang melebihi sisa stok!');
         exist.jumlah += qty;
-        exist.total = exist.jumlah * prod[3];
+        const harga = infoHargaProduk(prod);
+        exist.hargaNormalSatuan = harga.hargaNormal;
+        exist.hargaSatuan = harga.harga;
+        exist.diskonPerUnit = harga.diskon;
+        exist.total = exist.jumlah * harga.harga;
+        exist.totalHargaNormal = exist.jumlah * harga.hargaNormal;
+        exist.totalDiskon = exist.jumlah * harga.diskon;
       } else {
         // hpp dibawa dari data produk (kolom 'hpp', layout sheet BARU) supaya
         // backend mencatat HPP Satuan + Modal + Laba persis dari sheet Produk.
-        cart.push({ id: id, nama: prod[1], jumlah: qty, total: qty * prod[3], hpp: Number(prod[5] ?? 0) });
+        cart.push(buatItemKeranjang(prod, qty));
       }
 
       renderCart();
@@ -4359,8 +4405,14 @@
       }
 
       const unitPrice = item.total / item.jumlah;
+      const pricing = infoHargaProduk(prod || [item.id, item.nama, 0, item.hargaNormalSatuan || unitPrice]);
       item.jumlah = newQty;
-      item.total = newQty * unitPrice;
+      item.hargaNormalSatuan = pricing.hargaNormal;
+      item.hargaSatuan = pricing.harga;
+      item.diskonPerUnit = pricing.diskon;
+      item.total = newQty * pricing.harga;
+      item.totalHargaNormal = newQty * pricing.hargaNormal;
+      item.totalDiskon = newQty * pricing.diskon;
       renderCart();
     }
 
@@ -4378,11 +4430,14 @@
         container.innerHTML = cart.map((item, index) => {
           grandTotal += item.total;
           const unitPrice = item.jumlah ? (item.total / item.jumlah) : 0;
+          const unitNormal = Number(item.hargaNormalSatuan ?? unitPrice);
+          const diskonUnit = Number(item.diskonPerUnit || 0);
           return `
             <div class="cart-item">
               <div class="cart-item-info">
                 <div class="cart-item-name">${item.nama}</div>
-                <div class="cart-item-sub">Rp ${Number(unitPrice).toLocaleString('id-ID')} / pcs</div>
+                <div class="cart-item-sub">${diskonUnit > 0 ? '<s>Rp ' + unitNormal.toLocaleString('id-ID') + '</s> ' : ''}Rp ${Number(unitPrice).toLocaleString('id-ID')} / pcs</div>
+                ${diskonUnit > 0 ? '<div class="cart-item-sub" style="color:#15803d;font-weight:600;">Diskon Rp ' + diskonUnit.toLocaleString('id-ID') + ' / pcs</div>' : ''}
                 ${Number(item.hpp) > 0 ? '' : '<div class="cart-item-sub" style="color:#b45309;font-weight:600;">HPP tak terbaca — Modal &amp; Laba akan dicatat kosong</div>'}
               </div>
               <div class="cart-qty-ctrl">
@@ -4498,7 +4553,10 @@
 
       if (metode === 'CASH') {
         uangDibayar = Number(document.getElementById('inpBayar').value);
-        if (isNaN(uangDibayar) || uangDibayar <= 0) return alert('Masukkan nominal pembayaran.');
+        const totalKeranjang = cart.reduce(function (total, item) { return total + Number(item && item.total || 0); }, 0);
+        if (!Number.isFinite(uangDibayar) || uangDibayar < 0 || (uangDibayar === 0 && totalKeranjang > 0)) {
+          return alert('Masukkan nominal pembayaran.');
+        }
       }
 
       // Modal QRIS (v93): intersepsi tampil QR SEBELUM proses transaksi asli.
@@ -4570,16 +4628,32 @@
           // Struk lokal untuk kasir (ID sementara). Struk server asli menyusul
           // otomatis ketika antrian terkirim dan data diperbarui.
           const totalLokal = (Array.isArray(cart) ? cart : []).reduce(function (s, it) { return s + Number(it && it.total || 0); }, 0);
+          const totalNormalLokal = (Array.isArray(cart) ? cart : []).reduce(function (s, it) {
+            return s + Number(it && (it.totalHargaNormal != null ? it.totalHargaNormal : (Number(it.hargaNormalSatuan || 0) * Number(it.jumlah || 0))) || 0);
+          }, 0);
+          const totalDiskonLokal = (Array.isArray(cart) ? cart : []).reduce(function (s, it) {
+            return s + Number(it && (it.totalDiskon != null ? it.totalDiskon : (Number(it.diskonPerUnit || 0) * Number(it.jumlah || 0))) || 0);
+          }, 0);
           window.lastReceipt = {
             status: 'success',
             transaksi: transaksiLokal,
             total: totalLokal,
+            totalNormal: totalNormalLokal || totalLokal,
+            totalDiskon: totalDiskonLokal,
             bayar: uangDibayar,
             kembali: String(metode).toUpperCase() === 'CASH' ? Math.max(0, Number(uangDibayar || 0) - totalLokal) : 0,
             metode: metode,
             offline: true
           };
-          window.lastReceiptItems = (Array.isArray(cart) ? cart : []).map(function (it) { return { nama: it && it.nama, jumlah: it && it.jumlah, hargaPerPcs: it && it.jumlah ? (it.total / it.jumlah) : 0 }; });
+          window.lastReceiptItems = (Array.isArray(cart) ? cart : []).map(function (it) {
+            return {
+              nama: it && it.nama,
+              jumlah: it && it.jumlah,
+              hargaPerPcs: it && it.jumlah ? (it.total / it.jumlah) : 0,
+              hargaNormalPerPcs: Number(it && it.hargaNormalSatuan || (it && it.jumlah ? it.total / it.jumlah : 0)),
+              diskonPerPcs: Number(it && it.diskonPerUnit || 0)
+            };
+          });
           // Jaringan putus: SIMPAN ke antrian lokal — transaksi tidak boleh hilang.
           try {
             const antrian = bacaAntrianOffline();
@@ -4629,6 +4703,8 @@
           nama: it.nama,
           jumlah: it.jumlah,
           hargaPerPcs: it.jumlah ? (it.total / it.jumlah) : 0,
+          hargaNormalPerPcs: Number(it.hargaNormalSatuan ?? (it.jumlah ? it.total / it.jumlah : 0)),
+          diskonPerPcs: Number(it.diskonPerUnit || 0),
         }))
         : [];
 
@@ -4655,10 +4731,12 @@
         : items.map(it => {
           const qty = Number(it.jumlah || 0);
           const satuan = Number(it.hargaPerPcs || 0);
+          const normal = Number(it.hargaNormalPerPcs ?? satuan);
+          const diskon = Number(it.diskonPerPcs || 0);
           return `\n            <div class="receipt-item-row">
               <div class="receipt-item-detail">
                 <div class="receipt-item-name">${it.nama}</div>
-                <div class="receipt-item-sub">${qty} x Rp ${satuan.toLocaleString('id-ID')}</div>
+                <div class="receipt-item-sub">${qty} x ${diskon > 0 ? '<s>Rp ' + normal.toLocaleString('id-ID') + '</s> ' : ''}Rp ${satuan.toLocaleString('id-ID')}${diskon > 0 ? ' (hemat Rp ' + diskon.toLocaleString('id-ID') + '/pcs)' : ''}</div>
               </div>
               <span class="receipt-item-price">Rp ${(qty * satuan).toLocaleString('id-ID')}</span>
             </div>
@@ -4691,7 +4769,12 @@
 
         <div class="receipt-summary">
           <div class="receipt-total-row">
-            <span>Subtotal</span>
+            <span>Subtotal normal</span>
+            <span>Rp ${Number(receipt.totalNormal ?? receipt.total ?? 0).toLocaleString('id-ID')}</span>
+          </div>
+          ${Number(receipt.totalDiskon || 0) > 0 ? `<div class="receipt-total-row"><span>Diskon produk</span><span>- Rp ${Number(receipt.totalDiskon).toLocaleString('id-ID')}</span></div>` : ''}
+          <div class="receipt-total-row grand">
+            <span>Total</span>
             <span>Rp ${Number(receipt.total || 0).toLocaleString('id-ID')}</span>
           </div>
           <div class="receipt-total-row">
