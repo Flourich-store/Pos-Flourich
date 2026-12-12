@@ -67,8 +67,7 @@ r.suite('Backend — doGet fallback GET (aksi baca)', () => {
     const payload = JSON.parse(out.getContent());
 
     r.assertArray(payload.produk, 'produk berupa array');
-    // Baris "Menu Opsional" ikut dibuat otomatis oleh getInitialData.
-    r.assertEq(payload.produk.length, 4, 'header + 2 produk + Menu Opsional');
+    r.assertEq(payload.produk.length, 3, 'header + 2 produk dari spreadsheet');
     r.assertArray(payload.penjualan, 'penjualan berupa array');
   });
 

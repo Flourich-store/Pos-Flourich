@@ -11,7 +11,7 @@
   <!-- Penanda versi halaman: dipakai self-check di blok script bawah untuk
        auto-reload bila browser mobile masih menyimpan HTML lama (GitHub Pages
        meng-cache 10 menit). Naikkan BERSAMAAN dengan VERSI_HTML tiap rilis. -->
-  <meta name="app-version" content="99">
+  <meta name="app-version" content="100">
 
   <link rel="icon" type="image/png" sizes="192x192"
     href="https://lh3.googleusercontent.com/d/1kbCU9E4sSQTdBylR24DFnRvsX1cAT">
@@ -1899,24 +1899,6 @@
     .login-hint .ic { color: var(--primary); margin-top: 2px; }
     .user-badge .ic { color: var(--faint); }
     .card h3 .ic { color: var(--primary); width: 14px; height: 14px; }
-    /* ===== Menu Opsional: kartu di grid menu ===== */
-    .menu-opsi-card {
-      cursor: default;
-    }
-
-    .cart-item-tag {
-      display: inline-block;
-      margin-left: 6px;
-      font-size: 10px;
-      font-weight: 800;
-      letter-spacing: 0.03em;
-      text-transform: uppercase;
-      padding: 2px 7px;
-      border-radius: 999px;
-      background: var(--amber-tint);
-      color: #92400e;
-      vertical-align: middle;
-    }
   </style>
 </head>
 
@@ -2427,7 +2409,7 @@
     // berkurang setelah checkout" di HP: perangkat menjalankan kode tua tanpa
     // sadar. Bila versi di server lebih baru dari versi yang berjalan, muat
     // ulang SEKALI otomatis. Penanda versi = <meta name="app-version">.
-    const VERSI_HTML = 99;
+    const VERSI_HTML = 100;
     function periksaVersiHalaman() {
       try {
         if (window.location.protocol === 'file:') return; // mode lokal: tidak relevan
@@ -3647,7 +3629,6 @@
         const harga = Number(prod[3] || 0);
         const rawFoto = String(prod[4] || '').trim();
 
-        const isMenuOpsional = apakahMenuOpsionalUi(nama);
         if (query && !nama.toLowerCase().includes(query)) {
           continue;
         }
@@ -3678,28 +3659,6 @@
           ? `<button type="button" class="btn-quick-add" disabled>Habis</button>`
           : `<button type="button" class="btn-quick-add" onclick="event.stopPropagation(); quickAddToCart('${id}', 1)" title="Tambah 1 ke keranjang"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>`;
 
-        if (isMenuOpsional) {
-          // Harga dan stok Menu Opsional mengikuti nilai di spreadsheet.
-          const actionMenuOpsional = isOutOfStock
-            ? `<button type="button" class="btn-quick-add" disabled>Habis</button>`
-            : `<button type="button" class="btn-quick-add" onclick="event.stopPropagation(); tambahMenuOpsional('${id}')" title="Tambah 1 ke keranjang"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>`;
-          html += `
-          <div class="product-card menu-opsi-card ${isOutOfStock ? 'is-out-of-stock' : ''}" data-id="${id}" title="${safeName}">
-            <div class="product-card-img-wrap">
-              <img src="${fotoUrl}" class="product-card-img" loading="lazy" decoding="async" alt="${safeName}" onerror="handleImageError(this, '${rawFoto.replace(/'/g, "\\'")}')">
-              <span class="product-card-badge ${stokBadgeClass}">${isOutOfStock ? 'Habis' : 'Sisa: ' + stokText}</span>
-              ${inCartBadge}
-            </div>
-            <div class="product-card-body">
-              <div class="product-card-title">${nama}</div>
-              <div class="product-card-price">Rp ${harga.toLocaleString('id-ID')}</div>
-              ${actionMenuOpsional}
-            </div>
-          </div>
-          `;
-          continue;
-        }
-
         html += `
           <div class="product-card ${isOutOfStock ? 'is-out-of-stock' : ''}" data-id="${id}" onclick="${isOutOfStock ? '' : `quickAddToCart('${id}', 1)`}" title="${safeName}">
             <div class="product-card-img-wrap">
@@ -3721,94 +3680,6 @@
       }
 
       container.innerHTML = html;
-    }
-
-    // ===== Menu Opsional =====
-    // Satu produk minuman tanpa nama menu (baris "Menu Opsional" di sheet
-    // Produk). Minumannya dibuat pada kondisi tertentu dan tidak punya nama,
-    // jadi semua penjualannya dicatat sebagai "Menu Opsional". Harga jualnya
-    // mengikuti harga yang ditetapkan di spreadsheet.
-    const NAMA_MENU_OPSIONAL_UI = 'Menu Opsional';
-
-    function apakahMenuOpsionalUi(nama) {
-      return String(nama == null ? '' : nama).toLowerCase().replace(/\s+/g, ' ').trim() === 'menu opsional';
-    }
-
-    /** Baris produk "Menu Opsional" di masterData, atau null. */
-    function produkMenuOpsional() {
-      if (!Array.isArray(masterData)) return null;
-      for (let i = 1; i < masterData.length; i++) {
-        if (masterData[i] && apakahMenuOpsionalUi(masterData[i][1])) return masterData[i];
-      }
-      return null;
-    }
-    /** Kartu Menu Opsional kini dirender di renderCatalogGrid (grid menu utama). */
-    function renderMenuOpsiPanel() {
-      // Sengaja kosong: panel form lama sudah dihapus. Fungsi dipertahankan
-      // supaya pemanggil lama tidak error; kartu Menu Opsional tampil di grid.
-      return;
-    }
-
-    /**
-     * Tambah Menu Opsional ke keranjang dengan harga dari spreadsheet.
-     * Baris ditandai opsional:true supaya tampil sebagai "Menu Opsional" di
-     * keranjang dan struk. Stok tidak memblokir karena minuman ini dibuat
-     * sesuai kondisi, bukan diambil dari rak.
-     */
-    function tambahMenuOpsional(idDariKartu) {
-      if (!Array.isArray(masterData) || masterData.length <= 1) {
-        return alert('Data produk belum termuat. Muat ulang halaman lalu coba lagi.');
-      }
-
-      let prod = produkMenuOpsional();
-      if (idDariKartu != null) {
-        const barisKartu = Array.isArray(masterData) ? masterData.find(function (r) { return String(r[0]) === String(idDariKartu); }) : null;
-        if (barisKartu) prod = barisKartu;
-      }
-      if (!prod) return alert('Gagal: produk "Menu Opsional" belum ada di sheet Produk.');
-
-      const inpQty = document.getElementById('inpMenuOpsiQty');
-      const harga = Number(String(prod[3] == null ? '' : prod[3]).replace(/[^\d]/g, ''));
-      const qty = parseInt(inpQty && inpQty.value ? inpQty.value : '1', 10);
-
-      if (!Number.isFinite(harga) || harga <= 0) {
-        return alert('Gagal: atur harga Menu Opsional lebih dari 0 di dashboard.');
-      }
-      if (!Number.isFinite(qty) || qty <= 0) {
-        return alert('Gagal: Jumlah Menu Opsional harus angka positif.');
-      }
-
-      if (!Array.isArray(cart)) cart = [];
-      const id = String(prod[0]);
-      const stokTersedia = stokUntukTampilan(id, Number(prod[2] || 0)).nilai;
-      const qtyDiKeranjang = cart.reduce(function (total, item) {
-        return String(item && item.id) === id ? total + (Number(item.jumlah) || 0) : total;
-      }, 0);
-      if (qtyDiKeranjang + qty > stokTersedia) {
-        return alert('Stok Menu Opsional tidak mencukupi. Tersedia: ' + stokTersedia + '.');
-      }
-
-      // Baris dengan harga sama digabung; harga berbeda tetap jadi baris sendiri.
-      const exist = cart.find(function (x) {
-        return x.opsional === true && String(x.id) === id && Number(x.harga) === harga;
-      });
-      if (exist) {
-        exist.jumlah += qty;
-        exist.total = exist.jumlah * harga;
-      } else {
-        cart.push({
-          id: id,
-          nama: NAMA_MENU_OPSIONAL_UI,
-          jumlah: qty,
-          harga: harga,
-          total: harga * qty,
-          hpp: Number(prod[5] != null ? prod[5] : 0),
-          opsional: true
-        });
-      }
-
-      if (inpQty) inpQty.value = 1;
-      renderCart();
     }
 
     function updateCatalogGridBadges() {
@@ -3840,7 +3711,6 @@
     }
 
     function quickAddToCart(idProd, qty) {
-      if (Array.isArray(masterData)) { const prodQ = masterData.find(function (r) { return String(r[0]) === String(idProd); }); if (prodQ && apakahMenuOpsionalUi(prodQ[1])) { tambahMenuOpsional(idProd); return; } }
       const tambahQty = Number.isFinite(Number(qty)) && Number(qty) > 0 ? Number(qty) : 1;
       if (!Array.isArray(masterData) || masterData.length <= 1) {
         return alert('Data produk belum termuat. Muat ulang halaman lalu coba lagi.');
@@ -3853,7 +3723,7 @@
       const stok = Number(prod[2] || 0);
       if (stok <= 0) return alert('Gagal: Stok untuk ' + prod[1] + ' sudah habis!');
 
-      const exist = cart.find(x => String(x.id) === id && x.opsional !== true);
+      const exist = cart.find(x => String(x.id) === id);
       const targetQty = (exist ? exist.jumlah : 0) + tambahQty;
       if (targetQty > stok) {
         return alert('Gagal: Total keranjang (' + targetQty + ') melebihi sisa stok (' + stok + ') untuk ' + prod[1] + '!');
@@ -3922,8 +3792,6 @@
           const idProd = String(data[i][0] || '');
           const namaProd = String(data[i][1] || '');
 
-          // Menu Opsional bukan menu biasa: tampil di panelnya sendiri.
-          if (apakahMenuOpsionalUi(namaProd)) continue;
           const stokProd = Number(data[i][2] || 0);
           const stokInfo = stokUntukTampilan(idProd, stokProd);
           const stokTampil = stokInfo.nilai;
@@ -3971,7 +3839,6 @@
           sel.innerHTML = selHTML;
         }
         tbody.innerHTML = tbodyHTML;
-        renderMenuOpsiPanel();
         renderCatalogGrid();
       }
 
@@ -3997,7 +3864,7 @@
         return;
       }
       renderTertunda = false;
-      const cached = localStorage.getItem('pos_initial_data');
+      const cached = localStorage.getItem('pos_initial_data_v2');
         if (cached) {
           try {
             const parsed = JSON.parse(cached);
@@ -4007,11 +3874,11 @@
               renderInitialData(parsed);
             } else {
               console.warn("Cache lokal tidak valid (produk/penjualan bukan array), cache dibuang.");
-              localStorage.removeItem('pos_initial_data');
+              localStorage.removeItem('pos_initial_data_v2');
             }
           } catch (e) {
             console.error("Gagal parse cache lokal:", e);
-            localStorage.removeItem('pos_initial_data');
+            localStorage.removeItem('pos_initial_data_v2');
           }
         } else {
           console.warn("Tidak ada data di cache lokal.");
@@ -4033,7 +3900,7 @@
         console.warn("Respon getInitialData tidak berbentuk array produk/penjualan.", result);
       }
       // Simpan hasil ke localStorage
-      localStorage.setItem('pos_initial_data', JSON.stringify(safeResult));
+      localStorage.setItem('pos_initial_data_v2', JSON.stringify(safeResult));
       // Perbarui UI secara sinkron dengan cache terbaru
       renderFromCache();
       // Kesempatan mengirim antrian offline: koneksi & server terbukti hidup.
@@ -4071,7 +3938,7 @@
         renderTertunda = false;
         if (cacheJson !== undefined) {
           try {
-            localStorage.setItem('pos_initial_data', JSON.stringify(cacheJson));
+            localStorage.setItem('pos_initial_data_v2', JSON.stringify(cacheJson));
           } catch (e) {
             console.warn('Gagal menyimpan cache setelah login:', e);
           }
@@ -4147,7 +4014,7 @@
 
       // Sinkronkan juga cache agar render berikutnya tetap konsisten
       try {
-        const cached = localStorage.getItem('pos_initial_data');
+        const cached = localStorage.getItem('pos_initial_data_v2');
         if (cached) {
           const parsed = JSON.parse(cached);
           if (parsed && Array.isArray(parsed.produk)) {
@@ -4157,7 +4024,7 @@
                 break;
               }
             }
-            localStorage.setItem('pos_initial_data', JSON.stringify(parsed));
+            localStorage.setItem('pos_initial_data_v2', JSON.stringify(parsed));
           }
         }
       } catch (e) {
@@ -4461,7 +4328,7 @@
       if (!Number.isFinite(qty) || qty <= 0) return alert('Gagal: Jumlah harus berupa angka positif!');
       if (qty > prod[2]) return alert('Gagal: Stok untuk ' + prod[1] + ' tidak mencukupi!');
 
-      const exist = cart.find(x => x.id == id && x.opsional !== true);
+      const exist = cart.find(x => x.id == id);
       if (exist) {
         if ((exist.jumlah + qty) > prod[2]) return alert('Gagal: Total keranjang melebihi sisa stok!');
         exist.jumlah += qty;
@@ -4514,8 +4381,7 @@
           return `
             <div class="cart-item">
               <div class="cart-item-info">
-                <div class="cart-item-name">${item.nama}${item.opsional ? '<span class="cart-item-tag">Menu Opsional</span>' : ''}</div>
-                ${item.opsional && item.induk ? `<div class="cart-item-sub">Tambahan untuk ${item.induk}</div>` : ''}
+                <div class="cart-item-name">${item.nama}</div>
                 <div class="cart-item-sub">Rp ${Number(unitPrice).toLocaleString('id-ID')} / pcs</div>
                 ${Number(item.hpp) > 0 ? '' : '<div class="cart-item-sub" style="color:#b45309;font-weight:600;">HPP tak terbaca — Modal &amp; Laba akan dicatat kosong</div>'}
               </div>
@@ -4763,7 +4629,6 @@
           nama: it.nama,
           jumlah: it.jumlah,
           hargaPerPcs: it.jumlah ? (it.total / it.jumlah) : 0,
-          opsional: it.opsional === true
         }))
         : [];
 
@@ -4792,7 +4657,7 @@
           const satuan = Number(it.hargaPerPcs || 0);
           return `\n            <div class="receipt-item-row">
               <div class="receipt-item-detail">
-                <div class="receipt-item-name">${it.nama}${it.opsional && !apakahMenuOpsionalUi(it.nama) ? ' (Menu Opsional)' : ''}</div>
+                <div class="receipt-item-name">${it.nama}</div>
                 <div class="receipt-item-sub">${qty} x Rp ${satuan.toLocaleString('id-ID')}</div>
               </div>
               <span class="receipt-item-price">Rp ${(qty * satuan).toLocaleString('id-ID')}</span>

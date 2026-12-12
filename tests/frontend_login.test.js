@@ -50,7 +50,7 @@ function dropdownMemuatProduk(app) {
  * opsi:
  *  - initialPayload : respon getInitialData untuk fetch awal (DOMContentLoaded)
  *  - gagalkanAwal   : getInitialData MELEMPAR error saat fetch awal (server lambat)
- *  - seedCache      : isi localStorage 'pos_initial_data' sebelum apa pun
+ *  - seedCache      : isi localStorage 'pos_initial_data_v2' sebelum apa pun
  * Kembalikan { dom, app, hitungPanggilan, setResponServer, setServerGagal }.
  */
 function loadLoginSkenario(opts) {
@@ -72,7 +72,7 @@ function loadLoginSkenario(opts) {
   };
 
   if (o.seedCache) {
-    dom.localStorage.setItem('pos_initial_data', JSON.stringify(o.seedCache));
+    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(o.seedCache));
   }
 
   return {
@@ -130,7 +130,7 @@ r.suite('Setelah login sukses, stok langsung tampil dari server', () => {
     isiKredensialAdmin(sk.dom);
     sk.app.call('login');
 
-    const raw = sk.dom.localStorage.getItem('pos_initial_data');
+    const raw = sk.dom.localStorage.getItem('pos_initial_data_v2');
     r.assertOk(raw, 'cache terisi setelah login');
     const parsed = JSON.parse(raw);
     r.assertArray(parsed.produk, 'cache berisi produk berbentuk array');

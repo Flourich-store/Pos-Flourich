@@ -1882,14 +1882,14 @@ r.suite('Backend — cache baca getInitialData (v89)', () => {
     const a = backend.getInitialDataBerCache(60);
     const b = backend.getInitialDataBerCache(60);
     r.assertEq(JSON.stringify(b), JSON.stringify(a), 'hasil panggilan kedua identik (dari cache)');
-    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v1') === 0), 'cache terisi setelah panggilan pertama');
+    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v2') === 0), 'cache terisi setelah panggilan pertama');
   });
 
   r.test('eksekusiAksi getInitialData memakai jalur cache', () => {
     const { backend, cache } = setup();
     const res = backend.eksekusiAksi({ action: 'getInitialData', args: [60] });
     r.assertArray(res.produk, 'payload utuh');
-    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v1') === 0), 'cache terisi via eksekusiAksi');
+    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v2') === 0), 'cache terisi via eksekusiAksi');
   });
 
   r.test('checkout MENGHAPUS cache — data stok/riwayat berikutnya selalu segar', () => {
@@ -2228,7 +2228,7 @@ r.suite('Backend — cabang di payload & cache per cabang (Fase 2)', () => {
     r.assertEq(res.status, true, 'login sukses');
     r.assertEq(res.cabang, 'CABANG-2', 'cabang user dikembalikan');
     r.assertEq(res.dataAwal.cabang, 'CABANG-2', 'data awal dibuat untuk cabang user');
-    const kunci = Object.keys(gas.scriptRuntime.__cacheStore).filter(k => k.indexOf('pos_awal_v1') === 0);
+    const kunci = Object.keys(gas.scriptRuntime.__cacheStore).filter(k => k.indexOf('pos_awal_v2') === 0);
     r.assertOk(kunci.some(k => k.indexOf('cabang-2') !== -1), 'kunci cache memuat cabang user');
   });
 
@@ -2918,150 +2918,62 @@ r.suite('Backend — role pemantau (PENGAWAS)', () => {
 
 });
 
-r.suite('Menu Opsional — baris Produk otomatis, harga & stok spreadsheet', () => {
+r.suite('POS products follow spreadsheet data', () => {
+  const PRODUCT_MELON_ASOY = [
+    HEADER_PRODUK_NYATA,
+    ['MO0001', 'Melon Asoy', 4, 15000, '', 10500, '']
+  ];
 
-  r.test('getInitialData membuat baris "Menu Opsional" bila belum ada, sekali saja', () => {
-    const { backend, spreadsheet } = setupNyata();
+  r.test('getInitialData returns only product rows present in spreadsheet', () => {
+    const { backend, spreadsheet } = setupBackend(
+      { penjualanRows: [HEADER_PENJUALAN_13] },
+      PRODUCT_MELON_ASOY
+    );
+    const rowsBefore = spreadsheet.__produk.__rows().length;
 
-    const pertama = backend.getInitialData(60).produk;
-    const barisOpsional = pertama.filter(row => String(row[1] || '').toLowerCase() === 'menu opsional');
-    r.assertEq(barisOpsional.length, 1, 'satu baris Menu Opsional di payload');
+    const result = backend.getInitialData(60);
 
-    const baris = barisOpsional[0];
-    r.assertEq(String(baris[0]).trim() !== '', true, 'ID Produk terisi');
-    r.assertEq(baris[2], 0, 'stok awal nol dan harus diatur di dashboard');
-    r.assertEq(baris[3], 0, 'harga awal nol dan harus diatur di dashboard');
-
-    // Panggilan kedua tidak boleh membuat baris dobel.
-    backend.getInitialData(60);
-    const jumlahBaris = spreadsheet.__produk.__rows().filter(
-      row => String(row[1] || '').toLowerCase() === 'menu opsional'
-    ).length;
-    r.assertEq(jumlahBaris, 1, 'tetap satu baris di sheet Produk');
+    r.assertEq(result.produk.length, rowsBefore, 'payload matches spreadsheet row count');
+    r.assertEq(spreadsheet.__produk.__rows().length, rowsBefore, 'GET does not append synthetic products');
+    r.assertEq(result.produk[1][1], 'Melon Asoy', 'spreadsheet product name is preserved');
   });
 
-  r.test('baris yang sudah ada tidak digandakan (nama beda huruf/spasi tetap dikenali)', () => {
-    const gas = createGasMock();
-    const spreadsheet = gas.createSpreadsheetMock([
+  r.test('checkout uses spreadsheet name and price, and decrements its stock', () => {
+    const { backend, spreadsheet } = setupBackend(
+      { penjualanRows: [HEADER_PENJUALAN_13] },
+      PRODUCT_MELON_ASOY
+    );
+
+    const result = backend.prosesCheckout(
+      [{ id: 'MO0001', nama: 'Menu Opsional', jumlah: 2, harga: 99999, hpp: 1 }],
+      'CASH',
+      30000
+    );
+
+    r.assertEq(result.status, 'success', 'checkout succeeds');
+    r.assertEq(result.total, 30000, 'total uses spreadsheet price');
+    const salesRow = spreadsheet.__penjualan.__rows().slice(-1)[0];
+    r.assertEq(salesRow[2], 'Melon Asoy', 'sales record uses spreadsheet name');
+    r.assertEq(Number(salesRow[6]), 30000, 'sales record uses spreadsheet price');
+    r.assertEq(Number(spreadsheet.__produk.__rows()[1][2]), 2, 'spreadsheet stock falls from 4 to 2');
+  });
+
+  r.test('a Menu Opsional row in the spreadsheet remains ordinary product data', () => {
+    const produkRows = [
       HEADER_PRODUK_NYATA,
-      ['SL0001', 'Semangci 250 ml', 50, 10000, '', 7500, 250],
-      ['OPS1', '  MENU   opsional ', 0, 0, '', 0, '']
-    ], { penjualanRows: [HEADER_PENJUALAN_13] });
-    gas.scriptRuntime.activeSpreadsheet = spreadsheet;
-    const backend = loadBackend(gas);
+      ['OPS1', 'Menu Opsional', 4, 18000, '', 5000, '']
+    ];
+    const { backend, spreadsheet } = setupBackend(
+      { penjualanRows: [HEADER_PENJUALAN_13] },
+      produkRows
+    );
+    const rowsBefore = spreadsheet.__produk.__rows().length;
+    const payload = backend.getInitialData(60).produk;
 
-    const produk = backend.getInitialData(60).produk;
-    const cocok = produk.filter(row => String(row[1] || '').toLowerCase().replace(/\s+/g, ' ').trim() === 'menu opsional');
-    r.assertEq(cocok.length, 1, 'tidak ada baris tambahan');
-    r.assertEq(spreadsheet.__produk.__rows().length, 3, 'sheet Produk tidak bertambah');
+    r.assertEq(payload.length, rowsBefore, 'existing product is returned without creating a duplicate');
+    r.assertEq(payload[1][1], 'Menu Opsional', 'spreadsheet name remains unchanged');
+    r.assertEq(spreadsheet.__produk.__rows().length, rowsBefore, 'spreadsheet data is not deleted or appended');
   });
-
-  r.test('checkout memakai harga dan mengurangi stok Menu Opsional dari spreadsheet', () => {
-    const { backend, spreadsheet } = setupNyata();
-
-    const produk = backend.getInitialData(60).produk;
-    const barisOpsional = produk.filter(row => String(row[1] || '').toLowerCase() === 'menu opsional')[0];
-    const idOpsional = String(barisOpsional[0]);
-    const indeksBarisOpsional = spreadsheet.__produk.__rows().findIndex(
-      row => String(row[1] || '').toLowerCase() === 'menu opsional'
-    );
-    spreadsheet.__produk.getRange(indeksBarisOpsional + 1, 3).setValue(4);
-
-    const res = backend.prosesCheckout(
-      [{ id: idOpsional, nama: 'Menu Opsional', jumlah: 2, harga: 18000, hpp: 5000 }],
-      'CASH',
-      50000
-    );
-
-    r.assertEq(res.status, 'success', 'checkout sukses');
-    r.assertEq(res.total, 36000, 'total = 2 x harga kasir (bukan harga sheet 0)');
-
-    const rows = spreadsheet.__penjualan.__rows();
-    const baris = rows[rows.length - 1];
-    r.assertEq(baris[2], 'Menu Opsional', 'nama produk tercatat Menu Opsional');
-    r.assertEq(Number(baris[6]), 36000, 'Total Harga memakai harga kasir');
-
-    const stokOpsional = spreadsheet.__produk.__rows().filter(
-      row => String(row[1] || '').toLowerCase() === 'menu opsional'
-    )[0][2];
-    r.assertEq(Number(stokOpsional), 2, 'stok Menu Opsional berkurang dari 4 menjadi 2');
-  });
-
-  r.test('checkout menolak jumlah Menu Opsional melebihi stok dan tidak menulis transaksi', () => {
-    const { backend, spreadsheet } = setupNyata();
-
-    const produk = backend.getInitialData(60).produk;
-    const barisOpsional = produk.filter(row => String(row[1] || '').toLowerCase() === 'menu opsional')[0];
-    const idOpsional = String(barisOpsional[0]);
-    const indeksBarisOpsional = spreadsheet.__produk.__rows().findIndex(
-      row => String(row[1] || '').toLowerCase() === 'menu opsional'
-    );
-    spreadsheet.__produk.getRange(indeksBarisOpsional + 1, 3).setValue(4);
-    const jumlahSebelum = spreadsheet.__penjualan.__rows().length;
-
-    const res = backend.prosesCheckout(
-      [{ id: idOpsional, nama: 'Menu Opsional', jumlah: 5, harga: 18000, hpp: 5000 }],
-      'CASH',
-      100000
-    );
-
-    r.assertEq(res.status, 'error', 'checkout ditolak saat stok kurang');
-    r.assertIncludes(res.message, 'Tersedia: 4, diminta: 5', 'pesan menampilkan stok yang tersedia');
-    r.assertEq(spreadsheet.__penjualan.__rows().length, jumlahSebelum, 'transaksi tidak ditulis');
-    r.assertEq(Number(spreadsheet.__produk.__rows()[indeksBarisOpsional][2]), 4, 'stok tetap 4');
-  });
-
-  r.test('checkout memakai dan mengurangi stok cabang Menu Opsional', () => {
-    const { backend, spreadsheet } = setupNyata();
-    const produk = backend.getInitialData(60).produk;
-    const barisOpsional = produk.filter(row => String(row[1] || '').toLowerCase() === 'menu opsional')[0];
-    const idOpsional = String(barisOpsional[0]);
-    const indeksBarisOpsional = spreadsheet.__produk.__rows().findIndex(
-      row => String(row[1] || '').toLowerCase() === 'menu opsional'
-    );
-    spreadsheet.__produk.getRange(indeksBarisOpsional + 1, 3).setValue(4);
-    const stokCabang = spreadsheet.insertSheet('Stok_Cabang');
-    stokCabang.getRange(1, 1, 2, 3).setValues([
-      ['ID Produk', 'PUSAT', 'CABANG-2'],
-      [idOpsional, 4, 0]
-    ]);
-
-    const res = backend.prosesCheckout(
-      [{ id: idOpsional, nama: 'Menu Opsional', jumlah: 2, harga: 18000, hpp: 5000 }],
-      'CASH',
-      50000,
-      { username: 'admin' }
-    );
-
-    r.assertEq(res.status, 'success', 'checkout cabang sukses');
-    r.assertEq(stokCabang.getRange(2, 2).getValue(), 2, 'stok PUSAT berkurang dari 4 menjadi 2');
-    r.assertEq(stokCabang.getRange(2, 3).getValue(), 0, 'stok CABANG-2 tidak berubah');
-    r.assertEq(Number(spreadsheet.__produk.__rows()[indeksBarisOpsional][2]), 2, 'stok total mengikuti jumlah cabang');
-  });
-
-  r.test('pengiriman ulang checkout Menu Opsional tidak menolak karena stok sudah berkurang', () => {
-    const { backend, spreadsheet } = setupNyata();
-    const produk = backend.getInitialData(60).produk;
-    const barisOpsional = produk.filter(row => String(row[1] || '').toLowerCase() === 'menu opsional')[0];
-    const idOpsional = String(barisOpsional[0]);
-    const indeksBarisOpsional = spreadsheet.__produk.__rows().findIndex(
-      row => String(row[1] || '').toLowerCase() === 'menu opsional'
-    );
-    spreadsheet.__produk.getRange(indeksBarisOpsional + 1, 3).setValue(1);
-    const dataCheckout = { username: 'admin', koneksiId: 'menu-opsional-idem' };
-    const cart = [{ id: idOpsional, nama: 'Menu Opsional', jumlah: 1, harga: 18000, hpp: 5000 }];
-    const jumlahSebelum = spreadsheet.__penjualan.__rows().length;
-
-    const pertama = backend.prosesCheckout(cart, 'CASH', 20000, dataCheckout);
-    const ulang = backend.prosesCheckout(cart, 'CASH', 20000, dataCheckout);
-
-    r.assertEq(pertama.status, 'success', 'checkout pertama sukses');
-    r.assertEq(ulang.status, 'success', 'pengiriman ulang mengembalikan hasil sukses lama');
-    r.assertEq(ulang.transaksi, pertama.transaksi, 'ID transaksi tidak berubah');
-    r.assertEq(spreadsheet.__penjualan.__rows().length, jumlahSebelum + 1, 'hanya satu transaksi tercatat');
-    r.assertEq(Number(spreadsheet.__produk.__rows()[indeksBarisOpsional][2]), 0, 'stok hanya berkurang satu kali');
-  });
-
 });
 
 r.run('Backend Code.js').then(ok => { process.exit(ok ? 0 : 1); });

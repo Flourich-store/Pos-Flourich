@@ -82,7 +82,7 @@ r.suite('Backend — getInitialData terbatas (payload kecil, refresh cepat)', ()
   r.test('produk tetap lengkap walau riwayat dibatasi', () => {
     const backend = setupDenganPenjualan(buatPenjualanBanyak(200));
     const hasil = backend.getInitialData(5);
-    r.assertEq(hasil.produk.length, 4, 'header + 2 produk + Menu Opsional tetap utuh');
+    r.assertEq(hasil.produk.length, 3, 'header + 2 produk tetap utuh');
   });
 });
 
@@ -163,7 +163,7 @@ r.suite('Backend — checkLogin sekaligus bawa data awal (login 1 roundtrip)', (
     r.assertOk(res.dataAwal, 'respons login membawa dataAwal');
     r.assertArray(res.dataAwal.produk, 'dataAwal.produk array');
     r.assertArray(res.dataAwal.penjualan, 'dataAwal.penjualan array');
-    r.assertEq(res.dataAwal.produk.length, 4, 'produk lengkap (header + 2 + Menu Opsional)');
+    r.assertEq(res.dataAwal.produk.length, 3, 'produk lengkap dari spreadsheet');
   });
 
   r.test('login gagal: tanpa dataAwal', () => {
@@ -400,7 +400,7 @@ r.suite('Guard isUserInteracting tidak boleh menelan update server', () => {
     app.set('isUserInteracting', true);
 
     // Server mengirim data terbaru (3 produk -> 1 produk)
-    dom.localStorage.setItem('pos_initial_data', JSON.stringify(RESPON_TERBARU));
+    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(RESPON_TERBARU));
     app.call('renderFromCache');
     r.assertEq(jumlahProdukTerRender(app), 4, 'guard menahan render (input kasir tidak ditimpa)');
 
@@ -414,7 +414,7 @@ r.suite('Guard isUserInteracting tidak boleh menelan update server', () => {
     const { dom, app } = mumpetkanSkenario();
 
     app.set('isUserInteracting', true);
-    dom.localStorage.setItem('pos_initial_data', JSON.stringify(RESPON_TERBARU));
+    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(RESPON_TERBARU));
     app.call('renderFromCache');            // tertahan
 
     // Guard lepas dan render benar-benar jalan
@@ -423,7 +423,7 @@ r.suite('Guard isUserInteracting tidak boleh menelan update server', () => {
     r.assertEq(jumlahProdukTerRender(app), 2, 'data terbaru terender');
 
     // Cache berubah lagi setelahnya; focusout tidak boleh menarik data lama
-    dom.localStorage.setItem('pos_initial_data', JSON.stringify(RESPON_AWAL));
+    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(RESPON_AWAL));
     dom.triggerEvent('document', 'focusout');
     r.assertEq(jumlahProdukTerRender(app), 2,
       'focusout tidak boleh merender data usang yang sudah tertinggal di cache');
@@ -440,7 +440,7 @@ r.suite('Guard isUserInteracting tidak boleh menelan update server', () => {
     // memicu focusout -> flag nyangkut dan update hilang sampai reload.
     const { dom, app } = mumpetkanSkenario();
     app.set('isUserInteracting', true);
-    dom.localStorage.setItem('pos_initial_data', JSON.stringify(RESPON_TERBARU));
+    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(RESPON_TERBARU));
     app.call('renderFromCache');
     r.assertEq(jumlahProdukTerRender(app), 4, 'masih tertahan');
 
@@ -451,7 +451,7 @@ r.suite('Guard isUserInteracting tidak boleh menelan update server', () => {
   r.test('update tertahan tetap dirender saat halaman dikembalikan ke depan', () => {
     const { dom, app } = mumpetkanSkenario();
     app.set('isUserInteracting', true);
-    dom.localStorage.setItem('pos_initial_data', JSON.stringify(RESPON_TERBARU));
+    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(RESPON_TERBARU));
     app.call('renderFromCache');
     r.assertEq(jumlahProdukTerRender(app), 4, 'masih tertahan');
 

@@ -84,11 +84,11 @@ r.suite('Frontend — inisialisasi data produk', () => {
 
   r.test('cache korup (JSON rusak) di localStorage dibuang otomatis, lalu diganti data valid', () => {
     const dom = createDomStub();
-    dom.localStorage.setItem('pos_initial_data', '{{{bukan json}}');
+    dom.localStorage.setItem('pos_initial_data_v2', '{{{bukan json}}');
     loadFrontend(dom, RESPON_VALID);
     dom.triggerEvent('document', 'DOMContentLoaded');
 
-    const sekarang = dom.localStorage.getItem('pos_initial_data');
+    const sekarang = dom.localStorage.getItem('pos_initial_data_v2');
     r.assertOk(sekarang, 'cache harus terisi ulang oleh data valid');
     let parsed = null;
     r.assertDoesNotThrow(() => { parsed = JSON.parse(sekarang); }, 'cache baru harus JSON valid');
@@ -97,11 +97,11 @@ r.suite('Frontend — inisialisasi data produk', () => {
 
   r.test('cache dengan struktur salah (produk bukan array) dibuang, lalu diganti data valid', () => {
     const dom = createDomStub();
-    dom.localStorage.setItem('pos_initial_data', JSON.stringify({ produk: 'BUKAN-ARRAY', penjualan: [] }));
+    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify({ produk: 'BUKAN-ARRAY', penjualan: [] }));
     loadFrontend(dom, RESPON_VALID);
     dom.triggerEvent('document', 'DOMContentLoaded');
 
-    const parsed = JSON.parse(dom.localStorage.getItem('pos_initial_data'));
+    const parsed = JSON.parse(dom.localStorage.getItem('pos_initial_data_v2'));
     r.assertArray(parsed.produk, 'cache baru harus punya produk berupa array');
     r.assertArray(parsed.penjualan, 'cache baru harus punya penjualan berupa array');
   });
@@ -546,11 +546,11 @@ r.suite('Frontend — Mode Switcher & Katalog Grid Produk Foto', () => {
     r.assertIncludes(html, 'quickAddToCart', 'memuat handler quickAddToCart');
   });
 
-  r.test('renderCatalogGrid: Menu Opsional memakai harga spreadsheet tanpa input harga di POS', () => {
+  r.test('renderCatalogGrid and quickAddToCart: product follows spreadsheet name, price, and stock', () => {
     const respon = {
       produk: [
         ['id', 'nama', 'stok', 'harga', 'foto_url'],
-        ['OPS1', 'Menu Opsional', 4, 18000, '']
+        ['MO0001', 'Melon Asoy', 4, 15000, '', 10500]
       ],
       penjualan: [],
       timestamp: 1
@@ -559,38 +559,37 @@ r.suite('Frontend — Mode Switcher & Katalog Grid Produk Foto', () => {
 
     app.call('renderCatalogGrid');
     const html = dom.window.__elements.productGridContainer.innerHTML;
-    r.assertIncludes(html, 'Menu Opsional', 'kartu Menu Opsional tampil');
+    r.assertIncludes(html, 'Melon Asoy', 'kartu memakai nama produk spreadsheet');
     r.assertIncludes(html, 'Sisa: 4', 'stok dari spreadsheet ditampilkan');
-    r.assertNotIncludes(html, 'Tanpa stok', 'label tanpa stok dihapus');
-    r.assertIncludes(html, 'Rp 18.000', 'harga spreadsheet ditampilkan');
-    r.assertNotIncludes(html, 'inpMenuOpsiHarga', 'input harga dihapus dari kartu');
-    r.assertNotIncludes(html, 'Harga awal dari dashboard', 'keterangan input harga dihapus');
+    r.assertIncludes(html, 'Rp 15.000', 'harga spreadsheet ditampilkan');
+    r.assertEq((html.match(/data-id="MO0001"/g) || []).length, 1, 'satu kartu per produk spreadsheet');
+    r.assertNotIncludes(html, 'Menu Opsional', 'tidak ada kartu produk sintetis');
 
-    for (let i = 0; i < 4; i++) app.call('tambahMenuOpsional', 'OPS1');
+    for (let i = 0; i < 4; i++) app.call('quickAddToCart', 'MO0001', 1);
     const cart = app.get('cart');
-    r.assertEq(cart.length, 1, 'Menu Opsional ditambahkan ke keranjang');
-    r.assertEq(cart[0].harga, 18000, 'harga keranjang mengikuti spreadsheet');
-    r.assertEq(cart[0].jumlah, 4, 'keranjang tidak melebihi stok tersedia');
+    r.assertEq(cart.length, 1, 'produk ditambahkan ke keranjang');
+    r.assertEq(cart[0].total, 60000, 'total keranjang memakai harga spreadsheet');
+    r.assertEq(cart[0].jumlah, 4, 'jumlah keranjang sesuai stok tersedia');
 
-    app.call('tambahMenuOpsional', 'OPS1');
+    app.call('quickAddToCart', 'MO0001', 1);
     r.assertEq(cart[0].jumlah, 4, 'penambahan melebihi stok ditolak');
-    r.assertIncludes(dom.alerts.join(' '), 'Stok Menu Opsional tidak mencukupi', 'pesan stok habis ditampilkan');
+    r.assertIncludes(dom.alerts.join(' '), 'melebihi sisa stok (4)', 'pesan stok habis ditampilkan');
   });
 
-  r.test('tambahMenuOpsional: menolak harga nol dan meminta harga diatur di dashboard', () => {
+  r.test('quickAddToCart: menolak produk yang stok spreadsheet-nya nol', () => {
     const respon = {
       produk: [
         ['id', 'nama', 'stok', 'harga', 'foto_url'],
-        ['OPS1', 'Menu Opsional', 0, 0, '']
+        ['MO0001', 'Melon Asoy', 0, 15000, '']
       ],
       penjualan: [],
       timestamp: 1
     };
     const { dom, app } = siapkanAplikasi(respon);
 
-    app.call('tambahMenuOpsional', 'OPS1');
-    r.assertEq(app.get('cart').length, 0, 'harga nol tidak masuk keranjang');
-    r.assertIncludes(dom.alerts.join(' '), 'dashboard', 'pengguna diarahkan mengatur harga di dashboard');
+    app.call('quickAddToCart', 'MO0001', 1);
+    r.assertEq(app.get('cart').length, 0, 'produk tanpa stok tidak masuk keranjang');
+    r.assertIncludes(dom.alerts.join(' '), 'Melon Asoy sudah habis', 'pesan stok habis memakai nama spreadsheet');
   });
 
   r.test('filterCatalogGrid: menyaring produk berdasarkan kata kunci pencarian', () => {
