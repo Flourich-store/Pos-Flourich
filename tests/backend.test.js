@@ -1882,14 +1882,14 @@ r.suite('Backend — cache baca getInitialData (v89)', () => {
     const a = backend.getInitialDataBerCache(60);
     const b = backend.getInitialDataBerCache(60);
     r.assertEq(JSON.stringify(b), JSON.stringify(a), 'hasil panggilan kedua identik (dari cache)');
-    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v2') === 0), 'cache terisi setelah panggilan pertama');
+    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v3') === 0), 'cache terisi setelah panggilan pertama');
   });
 
   r.test('eksekusiAksi getInitialData memakai jalur cache', () => {
     const { backend, cache } = setup();
     const res = backend.eksekusiAksi({ action: 'getInitialData', args: [60] });
     r.assertArray(res.produk, 'payload utuh');
-    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v2') === 0), 'cache terisi via eksekusiAksi');
+    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v3') === 0), 'cache terisi via eksekusiAksi');
   });
 
   r.test('checkout MENGHAPUS cache — data stok/riwayat berikutnya selalu segar', () => {
@@ -2228,7 +2228,7 @@ r.suite('Backend — cabang di payload & cache per cabang (Fase 2)', () => {
     r.assertEq(res.status, true, 'login sukses');
     r.assertEq(res.cabang, 'CABANG-2', 'cabang user dikembalikan');
     r.assertEq(res.dataAwal.cabang, 'CABANG-2', 'data awal dibuat untuk cabang user');
-    const kunci = Object.keys(gas.scriptRuntime.__cacheStore).filter(k => k.indexOf('pos_awal_v2') === 0);
+    const kunci = Object.keys(gas.scriptRuntime.__cacheStore).filter(k => k.indexOf('pos_awal_v3') === 0);
     r.assertOk(kunci.some(k => k.indexOf('cabang-2') !== -1), 'kunci cache memuat cabang user');
   });
 

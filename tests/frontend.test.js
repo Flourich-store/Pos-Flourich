@@ -55,6 +55,32 @@ r.suite('Frontend — inisialisasi data produk', () => {
     r.assertEq(app.get('dataProduk').length, 3, 'header + 2 produk');
   });
 
+  r.test('cache v2 yang berisi Menu Opsional lama diabaikan setelah spreadsheet diperbarui', () => {
+    const dom = createDomStub();
+    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify({
+      produk: [
+        ['id', 'nama', 'stok', 'harga', 'foto_url'],
+        ['MO0001', 'Melon Asoy', 4, 15000, ''],
+        ['OPS1', 'Menu Opsional', 0, 0, '']
+      ],
+      penjualan: [],
+      timestamp: 1
+    }));
+    const dataTerbaru = {
+      ...RESPON_VALID,
+      produk: [...RESPON_VALID.produk, ['MO0001', 'Melon Asoy', 4, 15000, '']],
+      timestamp: 2
+    };
+    const app = loadFrontend(dom, dataTerbaru);
+    dom.triggerEvent('document', 'DOMContentLoaded');
+    app.call('renderCatalogGrid');
+
+    const html = dom.window.__elements.productGridContainer.innerHTML;
+    r.assertIncludes(html, 'Melon Asoy', 'produk terbaru dari server tampil');
+    r.assertNotIncludes(html, 'Menu Opsional', 'produk lama dari cache tidak tampil');
+    r.assertArray(JSON.parse(dom.localStorage.getItem('pos_initial_data_v3')).produk, 'cache baru tersimpan');
+  });
+
   r.test('REGRESI v83: payload header != panjang baris data ditolak, TIDAK crash, cache dibuang', () => {
     // Rekonstruksi bug live @83: backend mengirim header 11 elemen tapi baris
     // data hanya 8 (kolom Modal/biayaOperasional/labaBersih dipangkas).
@@ -84,11 +110,11 @@ r.suite('Frontend — inisialisasi data produk', () => {
 
   r.test('cache korup (JSON rusak) di localStorage dibuang otomatis, lalu diganti data valid', () => {
     const dom = createDomStub();
-    dom.localStorage.setItem('pos_initial_data_v2', '{{{bukan json}}');
+    dom.localStorage.setItem('pos_initial_data_v3', '{{{bukan json}}');
     loadFrontend(dom, RESPON_VALID);
     dom.triggerEvent('document', 'DOMContentLoaded');
 
-    const sekarang = dom.localStorage.getItem('pos_initial_data_v2');
+    const sekarang = dom.localStorage.getItem('pos_initial_data_v3');
     r.assertOk(sekarang, 'cache harus terisi ulang oleh data valid');
     let parsed = null;
     r.assertDoesNotThrow(() => { parsed = JSON.parse(sekarang); }, 'cache baru harus JSON valid');
@@ -97,11 +123,11 @@ r.suite('Frontend — inisialisasi data produk', () => {
 
   r.test('cache dengan struktur salah (produk bukan array) dibuang, lalu diganti data valid', () => {
     const dom = createDomStub();
-    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify({ produk: 'BUKAN-ARRAY', penjualan: [] }));
+    dom.localStorage.setItem('pos_initial_data_v3', JSON.stringify({ produk: 'BUKAN-ARRAY', penjualan: [] }));
     loadFrontend(dom, RESPON_VALID);
     dom.triggerEvent('document', 'DOMContentLoaded');
 
-    const parsed = JSON.parse(dom.localStorage.getItem('pos_initial_data_v2'));
+    const parsed = JSON.parse(dom.localStorage.getItem('pos_initial_data_v3'));
     r.assertArray(parsed.produk, 'cache baru harus punya produk berupa array');
     r.assertArray(parsed.penjualan, 'cache baru harus punya penjualan berupa array');
   });

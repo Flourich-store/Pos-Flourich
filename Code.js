@@ -638,7 +638,7 @@ function getPenjualanData() {
  * CacheService tidak tersedia (mock uji / lingkungan terbatas) → fallback aman:
  * lewat saja (perilaku sama seperti sebelumnya, tanpa cache).
  */
-var KUNCI_CACHE_AWAL = 'pos_awal_v2';
+var KUNCI_CACHE_AWAL = 'pos_awal_v3';
 // Token versi: cache kini SATU KUNCI PER CABANG, dan CacheService tidak bisa
 // menghapus berdasarkan awalan. Menulis token baru membuat SEMUA kunci lama
 // (semua cabang) tak terjangkau sekaligus; entri lamanya mati sendiri lewat TTL.

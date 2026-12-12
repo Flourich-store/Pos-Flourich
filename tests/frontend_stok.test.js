@@ -60,7 +60,7 @@ function stokProduk(app, id) {
 }
 
 function stokDiCache(dom, id) {
-  const raw = dom.localStorage.getItem('pos_initial_data_v2');
+  const raw = dom.localStorage.getItem('pos_initial_data_v3');
   if (!raw) return undefined;
   const parsed = JSON.parse(raw);
   const row = parsed.produk.find(x => String(x[0]) === String(id));
@@ -242,7 +242,7 @@ r.suite('Stok per cabang di UI', () => {
   r.test('stokCabang ikut tersimpan di cache lokal', () => {
     const { dom } = muat(PAYLOAD_CABANG, 'CABANG-2');
 
-    const raw = dom.localStorage.getItem('pos_initial_data_v2');
+    const raw = dom.localStorage.getItem('pos_initial_data_v3');
     const parsed = JSON.parse(raw);
     r.assertOk(parsed.stokCabang, 'cache menyimpan stokCabang');
     r.assertEq(parsed.stokCabang.stok['1'], 7, 'nilai stok cabang tersimpan');

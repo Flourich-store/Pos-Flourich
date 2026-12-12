@@ -11,7 +11,7 @@
   <!-- Penanda versi halaman: dipakai self-check di blok script bawah untuk
        auto-reload bila browser mobile masih menyimpan HTML lama (GitHub Pages
        meng-cache 10 menit). Naikkan BERSAMAAN dengan VERSI_HTML tiap rilis. -->
-  <meta name="app-version" content="100">
+  <meta name="app-version" content="101">
 
   <link rel="icon" type="image/png" sizes="192x192"
     href="https://lh3.googleusercontent.com/d/1kbCU9E4sSQTdBylR24DFnRvsX1cAT">
@@ -2409,7 +2409,7 @@
     // berkurang setelah checkout" di HP: perangkat menjalankan kode tua tanpa
     // sadar. Bila versi di server lebih baru dari versi yang berjalan, muat
     // ulang SEKALI otomatis. Penanda versi = <meta name="app-version">.
-    const VERSI_HTML = 100;
+    const VERSI_HTML = 101;
     function periksaVersiHalaman() {
       try {
         if (window.location.protocol === 'file:') return; // mode lokal: tidak relevan
@@ -3864,7 +3864,7 @@
         return;
       }
       renderTertunda = false;
-      const cached = localStorage.getItem('pos_initial_data_v2');
+      const cached = localStorage.getItem('pos_initial_data_v3');
         if (cached) {
           try {
             const parsed = JSON.parse(cached);
@@ -3874,11 +3874,11 @@
               renderInitialData(parsed);
             } else {
               console.warn("Cache lokal tidak valid (produk/penjualan bukan array), cache dibuang.");
-              localStorage.removeItem('pos_initial_data_v2');
+              localStorage.removeItem('pos_initial_data_v3');
             }
           } catch (e) {
             console.error("Gagal parse cache lokal:", e);
-            localStorage.removeItem('pos_initial_data_v2');
+            localStorage.removeItem('pos_initial_data_v3');
           }
         } else {
           console.warn("Tidak ada data di cache lokal.");
@@ -3900,7 +3900,7 @@
         console.warn("Respon getInitialData tidak berbentuk array produk/penjualan.", result);
       }
       // Simpan hasil ke localStorage
-      localStorage.setItem('pos_initial_data_v2', JSON.stringify(safeResult));
+      localStorage.setItem('pos_initial_data_v3', JSON.stringify(safeResult));
       // Perbarui UI secara sinkron dengan cache terbaru
       renderFromCache();
       // Kesempatan mengirim antrian offline: koneksi & server terbukti hidup.
@@ -3938,7 +3938,7 @@
         renderTertunda = false;
         if (cacheJson !== undefined) {
           try {
-            localStorage.setItem('pos_initial_data_v2', JSON.stringify(cacheJson));
+            localStorage.setItem('pos_initial_data_v3', JSON.stringify(cacheJson));
           } catch (e) {
             console.warn('Gagal menyimpan cache setelah login:', e);
           }
@@ -4014,7 +4014,7 @@
 
       // Sinkronkan juga cache agar render berikutnya tetap konsisten
       try {
-        const cached = localStorage.getItem('pos_initial_data_v2');
+        const cached = localStorage.getItem('pos_initial_data_v3');
         if (cached) {
           const parsed = JSON.parse(cached);
           if (parsed && Array.isArray(parsed.produk)) {
@@ -4024,7 +4024,7 @@
                 break;
               }
             }
-            localStorage.setItem('pos_initial_data_v2', JSON.stringify(parsed));
+            localStorage.setItem('pos_initial_data_v3', JSON.stringify(parsed));
           }
         }
       } catch (e) {

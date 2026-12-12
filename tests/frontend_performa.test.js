@@ -400,7 +400,7 @@ r.suite('Guard isUserInteracting tidak boleh menelan update server', () => {
     app.set('isUserInteracting', true);
 
     // Server mengirim data terbaru (3 produk -> 1 produk)
-    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(RESPON_TERBARU));
+    dom.localStorage.setItem('pos_initial_data_v3', JSON.stringify(RESPON_TERBARU));
     app.call('renderFromCache');
     r.assertEq(jumlahProdukTerRender(app), 4, 'guard menahan render (input kasir tidak ditimpa)');
 
@@ -414,7 +414,7 @@ r.suite('Guard isUserInteracting tidak boleh menelan update server', () => {
     const { dom, app } = mumpetkanSkenario();
 
     app.set('isUserInteracting', true);
-    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(RESPON_TERBARU));
+    dom.localStorage.setItem('pos_initial_data_v3', JSON.stringify(RESPON_TERBARU));
     app.call('renderFromCache');            // tertahan
 
     // Guard lepas dan render benar-benar jalan
@@ -423,7 +423,7 @@ r.suite('Guard isUserInteracting tidak boleh menelan update server', () => {
     r.assertEq(jumlahProdukTerRender(app), 2, 'data terbaru terender');
 
     // Cache berubah lagi setelahnya; focusout tidak boleh menarik data lama
-    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(RESPON_AWAL));
+    dom.localStorage.setItem('pos_initial_data_v3', JSON.stringify(RESPON_AWAL));
     dom.triggerEvent('document', 'focusout');
     r.assertEq(jumlahProdukTerRender(app), 2,
       'focusout tidak boleh merender data usang yang sudah tertinggal di cache');
@@ -440,7 +440,7 @@ r.suite('Guard isUserInteracting tidak boleh menelan update server', () => {
     // memicu focusout -> flag nyangkut dan update hilang sampai reload.
     const { dom, app } = mumpetkanSkenario();
     app.set('isUserInteracting', true);
-    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(RESPON_TERBARU));
+    dom.localStorage.setItem('pos_initial_data_v3', JSON.stringify(RESPON_TERBARU));
     app.call('renderFromCache');
     r.assertEq(jumlahProdukTerRender(app), 4, 'masih tertahan');
 
@@ -451,7 +451,7 @@ r.suite('Guard isUserInteracting tidak boleh menelan update server', () => {
   r.test('update tertahan tetap dirender saat halaman dikembalikan ke depan', () => {
     const { dom, app } = mumpetkanSkenario();
     app.set('isUserInteracting', true);
-    dom.localStorage.setItem('pos_initial_data_v2', JSON.stringify(RESPON_TERBARU));
+    dom.localStorage.setItem('pos_initial_data_v3', JSON.stringify(RESPON_TERBARU));
     app.call('renderFromCache');
     r.assertEq(jumlahProdukTerRender(app), 4, 'masih tertahan');
 
