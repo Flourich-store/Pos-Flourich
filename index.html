@@ -1899,23 +1899,32 @@
     .login-hint .ic { color: var(--primary); margin-top: 2px; }
     .user-badge .ic { color: var(--faint); }
     .card h3 .ic { color: var(--primary); width: 14px; height: 14px; }
-    /* ===== Menu Opsional: minuman tanpa nama menu, harga diisi kasir ===== */
-    .menu-opsi-panel {
-      margin-top: 12px;
-      padding: 8px;
-      border: 1px solid var(--primary);
-      border-radius: var(--radius-md);
-      background: var(--card-background);
+    /* ===== Menu Opsional: kartu di grid menu, harga diisi kasir di kartu ===== */
+    .menu-opsi-card {
+      cursor: default;
     }
 
-    .menu-opsi-title {
-      display: none;
-      align-items: center;
-      gap: 6px;
-      margin: 0;
+    .menu-opsi-card input.menu-opsi-card-harga {
+      width: 100%;
+      box-sizing: border-box;
+      margin: 2px 0 8px;
+      padding: 7px 8px;
+      border: 1px solid var(--line, #ddd);
+      border-radius: 8px;
+      font: inherit;
       font-size: 13px;
-      font-weight: 800;
-      color: var(--primary-deep);
+    }
+
+    .menu-opsi-card input.menu-opsi-card-harga:focus {
+      outline: 2px solid var(--primary);
+      outline-offset: 0;
+    }
+
+    .menu-opsi-label {
+      display: block;
+      font-size: 11.5px;
+      color: var(--muted);
+      margin: 4px 0 0;
     }
 
     .menu-opsi-hint {
@@ -1923,27 +1932,6 @@
       line-height: 1.4;
       color: var(--muted);
       margin: 4px 0 0;
-    }
-
-    .menu-opsi-form {
-      display: none;
-      flex-wrap: wrap;
-      align-items: flex-end;
-      gap: 8px;
-      margin-top: 10px;
-    }
-
-    .menu-opsi-form > div {
-      flex: 1 1 110px;
-    }
-
-    .menu-opsi-form label {
-      margin-top: 0;
-    }
-
-    .menu-opsi-form .btn-add {
-      flex: 0 0 auto;
-      margin-top: 0;
     }
 
     .cart-item-tag {
@@ -2248,28 +2236,6 @@
           <button type="button" class="btn-add" onclick="addToCart()">
             <svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah ke Keranjang
           </button>
-        </div>
-
-        <!-- Menu Opsional: minuman tanpa nama menu, harga jual diisi kasir -->
-        <div id="menuOpsiPanel" class="menu-opsi-panel hidden">
-          <h4 class="menu-opsi-title">
-            <svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Menu Opsional
-          </h4>
-          <p class="menu-opsi-hint">Minuman tanpa nama menu. Isi harga jual, lalu tambah ke keranjang. Transaksi tercatat sebagai "Menu Opsional".</p>
-          <div class="menu-opsi-form">
-            <div>
-              <label for="inpMenuOpsiHarga">Harga Jual (Rp)</label>
-              <input type="number" id="inpMenuOpsiHarga" min="1" step="500" placeholder="mis. 15000">
-            </div>
-            <div>
-              <label for="inpMenuOpsiQty">Jumlah</label>
-              <input type="number" id="inpMenuOpsiQty" min="1" value="1">
-            </div>
-            <button type="button" class="btn-add" onclick="tambahMenuOpsional()">
-              <svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah
-            </button>
-          </div>
-          <p id="menuOpsiHargaAcuan" class="menu-opsi-hint"></p>
         </div>
 
         <div id="stokProdukHariIni" style="margin-top: 28px;">
@@ -3711,7 +3677,7 @@
         const harga = Number(prod[3] || 0);
         const rawFoto = String(prod[4] || '').trim();
 
-        if (apakahMenuOpsionalUi(nama)) continue; // tampil di panel Menu Opsional, bukan katalog
+        const isMenuOpsional = apakahMenuOpsionalUi(nama); // kartu di grid yang sama, harga diisi kasir
         if (query && !nama.toLowerCase().includes(query)) {
           continue;
         }
@@ -3741,6 +3707,33 @@
         const actionBtn = isOutOfStock
           ? `<button type="button" class="btn-quick-add" disabled>Habis</button>`
           : `<button type="button" class="btn-quick-add" onclick="event.stopPropagation(); quickAddToCart('${id}', 1)" title="Tambah 1 ke keranjang"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>`;
+
+        if (isMenuOpsional) {
+          // Menu Opsional sama seperti menu lain di grid. Bedanya: harga
+          // jual diisi kasir di kartu ini (di sheet hanya acuan) dan stok
+          // tidak membatasi, karena minumannya dibuat sesuai kondisi.
+          const hargaAcuan = harga > 0 ? harga : 0;
+          const hargaTampil = hargaAcuan.toLocaleString('id-ID');
+          const nilaiHarga = hargaAcuan > 0 ? ' value="' + hargaAcuan + '"' : '';
+          html += `
+          <div class="product-card menu-opsi-card" data-id="${id}" title="${safeName}">
+            <div class="product-card-img-wrap">
+              <img src="${fotoUrl}" class="product-card-img" loading="lazy" decoding="async" alt="${safeName}" onerror="handleImageError(this, '${rawFoto.replace(/'/g, "\\'")}')">
+              <span class="product-card-badge badge-medium">Tanpa stok</span>
+              ${inCartBadge}
+            </div>
+            <div class="product-card-body">
+              <div class="product-card-title">${nama}</div>
+              <label class="menu-opsi-label" for="inpMenuOpsiHarga${id}">Harga jual (Rp)${hargaAcuan > 0 ? ' — acuan Rp ' + hargaTampil : ''}</label>
+              <input type="number" id="inpMenuOpsiHarga${id}" class="menu-opsi-card-harga" min="1" step="500" placeholder="mis. 15000"${nilaiHarga} onclick="event.stopPropagation()" onkeydown="if(event.key==='Enter'){event.preventDefault();tambahMenuOpsional('${id}');}" oninput="document.getElementById('tmpHrf${id}').textContent=Number(this.value||0).toLocaleString('id-ID');">
+              <div class="product-card-price">Rp <span id="tmpHrf${id}">${hargaTampil}</span></div>
+              <button type="button" class="btn-quick-add" onclick="event.stopPropagation(); tambahMenuOpsional('${id}')" title="Tambah ke keranjang dengan harga yang diisi"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>
+              <p class="menu-opsi-hint">Harga diisi kasir. Transaksi tercatat sebagai "Menu Opsional".</p>
+            </div>
+          </div>
+          `;
+          continue;
+        }
 
         html += `
           <div class="product-card ${isOutOfStock ? 'is-out-of-stock' : ''}" data-id="${id}" onclick="${isOutOfStock ? '' : `quickAddToCart('${id}', 1)`}" title="${safeName}">
@@ -3784,29 +3777,11 @@
       }
       return null;
     }
-
-    /** Tampilkan panel Menu Opsional hanya bila produknya ada di sheet Produk. */
+    /** Kartu Menu Opsional kini dirender di renderCatalogGrid (grid menu utama). */
     function renderMenuOpsiPanel() {
-      const panel = document.getElementById('menuOpsiPanel');
-      if (!panel) return;
-
-      const prod = produkMenuOpsional();
-      if (!prod) {
-        panel.classList.add('hidden');
-        return;
-      }
-      panel.classList.remove('hidden');
-
-      const hargaSheet = Number(prod[3] || 0);
-      const acuan = document.getElementById('menuOpsiHargaAcuan');
-      if (acuan) {
-        acuan.textContent = hargaSheet > 0
-          ? 'Harga acuan di sheet: Rp ' + hargaSheet.toLocaleString('id-ID') + '. Ubah bila perlu.'
-          : 'Harga belum ada di sheet. Isi harga jual di atas.';
-      }
-
-      const inp = document.getElementById('inpMenuOpsiHarga');
-      if (inp && !inp.value && hargaSheet > 0) inp.value = String(hargaSheet);
+      // Sengaja kosong: panel form lama sudah dihapus. Fungsi dipertahankan
+      // supaya pemanggil lama tidak error; kartu Menu Opsional tampil di grid.
+      return;
     }
 
     /**
@@ -3815,18 +3790,23 @@
      * keranjang dan struk. Stok tidak memblokir karena minuman ini dibuat
      * sesuai kondisi, bukan diambil dari rak.
      */
-    function tambahMenuOpsional() {
+    function tambahMenuOpsional(idDariKartu) {
       if (!Array.isArray(masterData) || masterData.length <= 1) {
         return alert('Data produk belum termuat. Muat ulang halaman lalu coba lagi.');
       }
 
-      const prod = produkMenuOpsional();
+      let prod = produkMenuOpsional();
+      if (idDariKartu != null) {
+        const barisKartu = Array.isArray(masterData) ? masterData.find(function (r) { return String(r[0]) === String(idDariKartu); }) : null;
+        if (barisKartu) prod = barisKartu;
+      }
       if (!prod) return alert('Gagal: produk "Menu Opsional" belum ada di sheet Produk.');
 
-      const inpHarga = document.getElementById('inpMenuOpsiHarga');
+      const idKartu = idDariKartu != null ? String(idDariKartu) : null;
+      const inpHarga = (idKartu && document.getElementById('inpMenuOpsiHarga' + idKartu)) || document.getElementById('inpMenuOpsiHarga');
       const inpQty = document.getElementById('inpMenuOpsiQty');
       const harga = Number(String(inpHarga && inpHarga.value ? inpHarga.value : '').replace(/[^\d]/g, ''));
-      const qty = parseInt(inpQty && inpQty.value ? inpQty.value : '', 10);
+      const qty = parseInt(inpQty && inpQty.value ? inpQty.value : '1', 10);
 
       if (!Number.isFinite(harga) || harga <= 0) {
         return alert('Gagal: isi harga jual Menu Opsional lebih dari 0.');
@@ -3891,6 +3871,7 @@
     }
 
     function quickAddToCart(idProd, qty) {
+      if (Array.isArray(masterData)) { const prodQ = masterData.find(function (r) { return String(r[0]) === String(idProd); }); if (prodQ && apakahMenuOpsionalUi(prodQ[1])) { tambahMenuOpsional(idProd); return; } }
       const tambahQty = Number.isFinite(Number(qty)) && Number(qty) > 0 ? Number(qty) : 1;
       if (!Array.isArray(masterData) || masterData.length <= 1) {
         return alert('Data produk belum termuat. Muat ulang halaman lalu coba lagi.');
