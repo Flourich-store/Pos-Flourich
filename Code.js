@@ -740,10 +740,16 @@ function getInitialData(limitPenjualan, cabang) {
   const produkResult = [headerProdukPayload()];
 
   if (shProduk) {
-    const dataProduk = shProduk.getDataRange().getValues();
+    let dataProduk = shProduk.getDataRange().getValues();
 
     if (dataProduk.length > 0) {
       const petaProduk = petaKolomProdukSheet(shProduk);
+
+      // Menu Opsional: baris produknya dibuat sekali di sini bila belum ada,
+      // supaya panel kasir langsung tampil tanpa setup manual di sheet.
+      if (pastikanProdukMenuOpsional(shProduk, petaProduk, dataProduk)) {
+        dataProduk = shProduk.getDataRange().getValues();
+      }
       if (petaProduk.col.hpp === undefined) {
         Logger.log('getInitialData: kolom HPP tidak ditemukan di header sheet Produk — HPP akan 0 (cek nama header: ' +
           JSON.stringify(petaProduk.header) + ')');
@@ -987,7 +993,18 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       }
       const produk = dataProduk[idx];
 
-      const hargaSatuan = ambilKolomAngkaToleran(produk, petaProduk, 'harga', 0);
+      // Menu Opsional: minuman tanpa nama menu. Harga jual diisi kasir dan
+      // dikirim di cart (item.harga); harga sheet hanya acuan, BUKAN harga
+      // final. Untuk produk lain, harga tetap wajib dari sheet.
+      const namaProdukSheet = String(ambilKolom(produk, petaProduk, 'nama', '') || '').trim();
+      let hargaSatuan = ambilKolomAngkaToleran(produk, petaProduk, 'harga', 0);
+      if (apakahMenuOpsional(namaProdukSheet)) {
+        const hargaKeranjang = parseAngkaToleran(item && item.harga != null ? item.harga : 0);
+        if (!Number.isFinite(hargaKeranjang) || hargaKeranjang <= 0) {
+          return { status: "error", message: "Harga Menu Opsional harus lebih dari 0." };
+        }
+        hargaSatuan = Math.round(hargaKeranjang);
+      }
       const totalHargaItem = hargaSatuan * jumlah;
       grandTotal += totalHargaItem;
 
@@ -1020,7 +1037,10 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
         totalHarga: totalHargaItem,
         modalSatuan: modalSatuan,
         hppTerbaca: modalSatuan > 0,
-        volumeMl: volumeMl
+        volumeMl: volumeMl,
+        // Menu Opsional tidak punya stok rak (dibuat saat kondisi tertentu),
+        // jadi stoknya TIDAK dikurangi. Tanpa ini stoknya jadi minus.
+        menuOpsional: apakahMenuOpsional(namaProdukSheet)
       });
     }
 
@@ -1202,6 +1222,7 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       // validasi stok (stok manual): tidak memblokir penjualan.
       const penguranganPerBaris = new Map(); // nomor baris sheet (1-based) -> total qty
       for (const item of validatedItems) {
+        if (item.menuOpsional) continue; // Menu Opsional: tanpa stok rak
         const idx = indeksPerId.get(item.id);
         if (idx !== undefined) {
           const baris = idx + 1; // 0-based -> 1-based
@@ -1239,6 +1260,7 @@ function prosesCheckoutInti(cart, metode, uangDibayar, requestData) {
       // hanya log, transaksi tetap sukses (lihat aturan F-1..F-6).
       const penguranganPerId = new Map();
       for (const item of validatedItems) {
+        if (item.menuOpsional) continue; // Menu Opsional: tanpa stok per cabang
         penguranganPerId.set(item.id, (penguranganPerId.get(item.id) || 0) + item.jumlah);
       }
       const negatifPerId = new Map();
@@ -2843,6 +2865,89 @@ function headerPenjualanPayload() {
 
 /** Header payload produk — id, nama, stok, harga, foto_url, hpp, volume_ml. */
 const HEADER_PRODUK_PAYLOAD = ['id', 'nama', 'stok', 'harga', 'foto_url', 'hpp', 'volume_ml'];
+
+/**
+ * Menu Opsional: produk minuman yang dibuat pada kondisi tertentu dan TIDAK
+ * punya nama menu. Semua penjualannya dicatat dengan nama ini.
+ * Harga jualnya diisi kasir saat transaksi (harga di sheet hanya acuan),
+ * karena minumannya bisa berbeda setiap kali dibuat.
+ */
+const NAMA_MENU_OPSIONAL = 'Menu Opsional';
+
+/** True bila nama produk adalah Menu Opsional (tidak peka huruf/spasi). */
+function apakahMenuOpsional(nama) {
+  return _kunciProduk(nama) === _kunciProduk(NAMA_MENU_OPSIONAL);
+}
+
+/**
+ * Tulis SATU baris "Menu Opsional" baru di sheet Produk.
+ * Nilai awal: Stok 0 (tidak diambil dari rak), Harga 0 (acuan saja, kasir yang
+ * mengisi harga jual), HPP 0, foto & volume kosong. ID = angka terbesar + 1
+ * supaya tetap sejenis dengan ID produk lain.
+ */
+function _tulisBarisMenuOpsional(shProduk, petaProduk, dataProduk) {
+  let idTerbesar = 0;
+  for (let i = 1; i < dataProduk.length; i++) {
+    const angkaId = parseInt(String(ambilKolom(dataProduk[i], petaProduk, 'id', '') || '').replace(/[^\d]/g, ''), 10);
+    if (Number.isFinite(angkaId) && angkaId > idTerbesar) idTerbesar = angkaId;
+  }
+
+  const isi = {
+    id: String(idTerbesar + 1),
+    nama: NAMA_MENU_OPSIONAL,
+    stok: 0,
+    harga: 0,
+    foto_url: '',
+    hpp: 0,
+    volume_ml: ''
+  };
+
+  const lebar = Math.max(petaProduk.header.length, 7);
+  const barisBaru = [];
+  for (let i = 0; i < lebar; i++) barisBaru.push('');
+  Object.keys(isi).forEach(function (field) {
+    const idx = petaProduk.col[field];
+    if (idx !== undefined) barisBaru[idx] = isi[field];
+  });
+
+  shProduk.appendRow(barisBaru);
+  return true;
+}
+
+/**
+ * Pastikan sheet Produk punya baris "Menu Opsional" (dibuat sekali, otomatis).
+ * Tanpa baris ini panel Menu Opsional di POS tidak bisa muncul dan checkout
+ * tidak punya ID produk untuk dicatat. Pemeriksaan diulang di dalam kunci tulis
+ * supaya dua pemuatan halaman yang bersamaan tidak membuat dua baris.
+ *
+ * @return {boolean} true bila baris baru benar-benar dibuat.
+ */
+function pastikanProdukMenuOpsional(shProduk, petaProduk, dataProduk) {
+  if (!shProduk) return false;
+
+  for (let i = 1; i < dataProduk.length; i++) {
+    if (apakahMenuOpsional(String(ambilKolom(dataProduk[i], petaProduk, 'nama', '') || ''))) return false;
+  }
+
+  try {
+    const dibuat = denganKunciTulis(function () {
+      const dataTerbaru = shProduk.getDataRange().getValues();
+      for (let i = 1; i < dataTerbaru.length; i++) {
+        if (apakahMenuOpsional(String(ambilKolom(dataTerbaru[i], petaProduk, 'nama', '') || ''))) return false;
+      }
+      return _tulisBarisMenuOpsional(shProduk, petaProduk, dataTerbaru);
+    });
+
+    if (dibuat) {
+      buangCacheAwal();
+      Logger.log('pastikanProdukMenuOpsional: baris "' + NAMA_MENU_OPSIONAL + '" dibuat di sheet Produk.');
+    }
+    return dibuat;
+  } catch (e) {
+    Logger.log('pastikanProdukMenuOpsional: gagal membuat baris (panel Menu Opsional tidak muncul): ' + e);
+    return false;
+  }
+}
 function headerProdukPayload() {
   return HEADER_PRODUK_PAYLOAD.slice();
 }

@@ -1899,6 +1899,66 @@
     .login-hint .ic { color: var(--primary); margin-top: 2px; }
     .user-badge .ic { color: var(--faint); }
     .card h3 .ic { color: var(--primary); width: 14px; height: 14px; }
+    /* ===== Menu Opsional: minuman tanpa nama menu, harga diisi kasir ===== */
+    .menu-opsi-panel {
+      margin-top: 18px;
+      padding: 12px 14px;
+      border: 1px dashed var(--primary);
+      border-radius: var(--radius-md);
+      background: var(--primary-tint);
+    }
+
+    .menu-opsi-title {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      font-size: 13px;
+      font-weight: 800;
+      color: var(--primary-deep);
+    }
+
+    .menu-opsi-hint {
+      font-size: 11.5px;
+      line-height: 1.4;
+      color: var(--muted);
+      margin: 4px 0 0;
+    }
+
+    .menu-opsi-form {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: flex-end;
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .menu-opsi-form > div {
+      flex: 1 1 110px;
+    }
+
+    .menu-opsi-form label {
+      margin-top: 0;
+    }
+
+    .menu-opsi-form .btn-add {
+      flex: 0 0 auto;
+      margin-top: 0;
+    }
+
+    .cart-item-tag {
+      display: inline-block;
+      margin-left: 6px;
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: 0.03em;
+      text-transform: uppercase;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: var(--amber-tint);
+      color: #92400e;
+      vertical-align: middle;
+    }
   </style>
 </head>
 
@@ -2188,6 +2248,28 @@
           <button type="button" class="btn-add" onclick="addToCart()">
             <svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah ke Keranjang
           </button>
+        </div>
+
+        <!-- Menu Opsional: minuman tanpa nama menu, harga jual diisi kasir -->
+        <div id="menuOpsiPanel" class="menu-opsi-panel hidden">
+          <h4 class="menu-opsi-title">
+            <svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Menu Opsional
+          </h4>
+          <p class="menu-opsi-hint">Minuman tanpa nama menu. Isi harga jual, lalu tambah ke keranjang. Transaksi tercatat sebagai "Menu Opsional".</p>
+          <div class="menu-opsi-form">
+            <div>
+              <label for="inpMenuOpsiHarga">Harga Jual (Rp)</label>
+              <input type="number" id="inpMenuOpsiHarga" min="1" step="500" placeholder="mis. 15000">
+            </div>
+            <div>
+              <label for="inpMenuOpsiQty">Jumlah</label>
+              <input type="number" id="inpMenuOpsiQty" min="1" value="1">
+            </div>
+            <button type="button" class="btn-add" onclick="tambahMenuOpsional()">
+              <svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah
+            </button>
+          </div>
+          <p id="menuOpsiHargaAcuan" class="menu-opsi-hint"></p>
         </div>
 
         <div id="stokProdukHariIni" style="margin-top: 28px;">
@@ -3629,6 +3711,7 @@
         const harga = Number(prod[3] || 0);
         const rawFoto = String(prod[4] || '').trim();
 
+        if (apakahMenuOpsionalUi(nama)) continue; // tampil di panel Menu Opsional, bukan katalog
         if (query && !nama.toLowerCase().includes(query)) {
           continue;
         }
@@ -3682,6 +3765,103 @@
       container.innerHTML = html;
     }
 
+    // ===== Menu Opsional =====
+    // Satu produk minuman tanpa nama menu (baris "Menu Opsional" di sheet
+    // Produk). Minumannya dibuat pada kondisi tertentu dan tidak punya nama,
+    // jadi semua penjualannya dicatat sebagai "Menu Opsional". Harga jualnya
+    // diisi kasir saat menjual; harga di sheet hanya acuan.
+    const NAMA_MENU_OPSIONAL_UI = 'Menu Opsional';
+
+    function apakahMenuOpsionalUi(nama) {
+      return String(nama == null ? '' : nama).toLowerCase().replace(/\s+/g, ' ').trim() === 'menu opsional';
+    }
+
+    /** Baris produk "Menu Opsional" di masterData, atau null. */
+    function produkMenuOpsional() {
+      if (!Array.isArray(masterData)) return null;
+      for (let i = 1; i < masterData.length; i++) {
+        if (masterData[i] && apakahMenuOpsionalUi(masterData[i][1])) return masterData[i];
+      }
+      return null;
+    }
+
+    /** Tampilkan panel Menu Opsional hanya bila produknya ada di sheet Produk. */
+    function renderMenuOpsiPanel() {
+      const panel = document.getElementById('menuOpsiPanel');
+      if (!panel) return;
+
+      const prod = produkMenuOpsional();
+      if (!prod) {
+        panel.classList.add('hidden');
+        return;
+      }
+      panel.classList.remove('hidden');
+
+      const hargaSheet = Number(prod[3] || 0);
+      const acuan = document.getElementById('menuOpsiHargaAcuan');
+      if (acuan) {
+        acuan.textContent = hargaSheet > 0
+          ? 'Harga acuan di sheet: Rp ' + hargaSheet.toLocaleString('id-ID') + '. Ubah bila perlu.'
+          : 'Harga belum ada di sheet. Isi harga jual di atas.';
+      }
+
+      const inp = document.getElementById('inpMenuOpsiHarga');
+      if (inp && !inp.value && hargaSheet > 0) inp.value = String(hargaSheet);
+    }
+
+    /**
+     * Tambah Menu Opsional ke keranjang dengan harga yang diisi kasir.
+     * Baris ditandai opsional:true supaya tampil sebagai "Menu Opsional" di
+     * keranjang dan struk. Stok tidak memblokir karena minuman ini dibuat
+     * sesuai kondisi, bukan diambil dari rak.
+     */
+    function tambahMenuOpsional() {
+      if (!Array.isArray(masterData) || masterData.length <= 1) {
+        return alert('Data produk belum termuat. Muat ulang halaman lalu coba lagi.');
+      }
+
+      const prod = produkMenuOpsional();
+      if (!prod) return alert('Gagal: produk "Menu Opsional" belum ada di sheet Produk.');
+
+      const inpHarga = document.getElementById('inpMenuOpsiHarga');
+      const inpQty = document.getElementById('inpMenuOpsiQty');
+      const harga = Number(String(inpHarga && inpHarga.value ? inpHarga.value : '').replace(/[^\d]/g, ''));
+      const qty = parseInt(inpQty && inpQty.value ? inpQty.value : '', 10);
+
+      if (!Number.isFinite(harga) || harga <= 0) {
+        return alert('Gagal: isi harga jual Menu Opsional lebih dari 0.');
+      }
+      if (!Number.isFinite(qty) || qty <= 0) {
+        return alert('Gagal: Jumlah Menu Opsional harus angka positif.');
+      }
+
+      if (!Array.isArray(cart)) cart = [];
+      const id = String(prod[0]);
+
+      // Baris dengan harga sama digabung; harga berbeda tetap jadi baris sendiri.
+      const exist = cart.find(function (x) {
+        return x.opsional === true && String(x.id) === id && Number(x.harga) === harga;
+      });
+      if (exist) {
+        exist.jumlah += qty;
+        exist.total = exist.jumlah * harga;
+      } else {
+        cart.push({
+          id: id,
+          nama: NAMA_MENU_OPSIONAL_UI,
+          jumlah: qty,
+          harga: harga,
+          total: harga * qty,
+          hpp: Number(prod[5] != null ? prod[5] : 0),
+          opsional: true
+        });
+      }
+
+      if (inpHarga) inpHarga.value = '';
+      if (inpQty) inpQty.value = 1;
+      renderCart();
+    }
+
     function updateCatalogGridBadges() {
       const container = document.getElementById('productGridContainer');
       if (!container || typeof container.querySelectorAll !== 'function') return;
@@ -3723,7 +3903,7 @@
       const stok = Number(prod[2] || 0);
       if (stok <= 0) return alert('Gagal: Stok untuk ' + prod[1] + ' sudah habis!');
 
-      const exist = cart.find(x => String(x.id) === id);
+      const exist = cart.find(x => String(x.id) === id && x.opsional !== true);
       const targetQty = (exist ? exist.jumlah : 0) + tambahQty;
       if (targetQty > stok) {
         return alert('Gagal: Total keranjang (' + targetQty + ') melebihi sisa stok (' + stok + ') untuk ' + prod[1] + '!');
@@ -3791,6 +3971,9 @@
         for (let i = 1; i < data.length; i++) {
           const idProd = String(data[i][0] || '');
           const namaProd = String(data[i][1] || '');
+
+          // Menu Opsional bukan menu biasa: tampil di panelnya sendiri.
+          if (apakahMenuOpsionalUi(namaProd)) continue;
           const stokProd = Number(data[i][2] || 0);
           const stokInfo = stokUntukTampilan(idProd, stokProd);
           const stokTampil = stokInfo.nilai;
@@ -3838,6 +4021,7 @@
           sel.innerHTML = selHTML;
         }
         tbody.innerHTML = tbodyHTML;
+        renderMenuOpsiPanel();
         renderCatalogGrid();
       }
 
@@ -4327,7 +4511,7 @@
       if (!Number.isFinite(qty) || qty <= 0) return alert('Gagal: Jumlah harus berupa angka positif!');
       if (qty > prod[2]) return alert('Gagal: Stok untuk ' + prod[1] + ' tidak mencukupi!');
 
-      const exist = cart.find(x => x.id == id);
+      const exist = cart.find(x => x.id == id && x.opsional !== true);
       if (exist) {
         if ((exist.jumlah + qty) > prod[2]) return alert('Gagal: Total keranjang melebihi sisa stok!');
         exist.jumlah += qty;
@@ -4380,7 +4564,8 @@
           return `
             <div class="cart-item">
               <div class="cart-item-info">
-                <div class="cart-item-name">${item.nama}</div>
+                <div class="cart-item-name">${item.nama}${item.opsional ? '<span class="cart-item-tag">Menu Opsional</span>' : ''}</div>
+                ${item.opsional && item.induk ? `<div class="cart-item-sub">Tambahan untuk ${item.induk}</div>` : ''}
                 <div class="cart-item-sub">Rp ${Number(unitPrice).toLocaleString('id-ID')} / pcs</div>
                 ${Number(item.hpp) > 0 ? '' : '<div class="cart-item-sub" style="color:#b45309;font-weight:600;">HPP tak terbaca — Modal &amp; Laba akan dicatat kosong</div>'}
               </div>
@@ -4553,6 +4738,8 @@
           // mengurangi stok secara batch. refreshData(TRUE_SYNC) di latar belakang
           // mengambil angka final; bila server berbeda, angka ikut disesuaikan.
           itemsTerjual.forEach(function (it) {
+            // Menu Opsional tidak punya stok rak: jangan dibuat minus di layar.
+            if (it.opsional === true) return;
             terapkanPerubahanStokLokal(it.id, -Number(it.jumlah || 0));
           });
           refreshData(true, true);
@@ -4627,7 +4814,8 @@
         ? cart.map(it => ({
           nama: it.nama,
           jumlah: it.jumlah,
-          hargaPerPcs: it.jumlah ? (it.total / it.jumlah) : 0
+          hargaPerPcs: it.jumlah ? (it.total / it.jumlah) : 0,
+          opsional: it.opsional === true
         }))
         : [];
 
@@ -4656,7 +4844,7 @@
           const satuan = Number(it.hargaPerPcs || 0);
           return `\n            <div class="receipt-item-row">
               <div class="receipt-item-detail">
-                <div class="receipt-item-name">${it.nama}</div>
+                <div class="receipt-item-name">${it.nama}${it.opsional && !apakahMenuOpsionalUi(it.nama) ? ' (Menu Opsional)' : ''}</div>
                 <div class="receipt-item-sub">${qty} x Rp ${satuan.toLocaleString('id-ID')}</div>
               </div>
               <span class="receipt-item-price">Rp ${(qty * satuan).toLocaleString('id-ID')}</span>

@@ -82,7 +82,7 @@ r.suite('Backend — getInitialData terbatas (payload kecil, refresh cepat)', ()
   r.test('produk tetap lengkap walau riwayat dibatasi', () => {
     const backend = setupDenganPenjualan(buatPenjualanBanyak(200));
     const hasil = backend.getInitialData(5);
-    r.assertEq(hasil.produk.length, 3, 'header + 2 produk tetap utuh');
+    r.assertEq(hasil.produk.length, 4, 'header + 2 produk + Menu Opsional tetap utuh');
   });
 });
 
@@ -163,7 +163,7 @@ r.suite('Backend — checkLogin sekaligus bawa data awal (login 1 roundtrip)', (
     r.assertOk(res.dataAwal, 'respons login membawa dataAwal');
     r.assertArray(res.dataAwal.produk, 'dataAwal.produk array');
     r.assertArray(res.dataAwal.penjualan, 'dataAwal.penjualan array');
-    r.assertEq(res.dataAwal.produk.length, 3, 'produk lengkap (header + 2)');
+    r.assertEq(res.dataAwal.produk.length, 4, 'produk lengkap (header + 2 + Menu Opsional)');
   });
 
   r.test('login gagal: tanpa dataAwal', () => {
