@@ -546,6 +546,25 @@ r.suite('Frontend — Mode Switcher & Katalog Grid Produk Foto', () => {
     r.assertIncludes(html, 'quickAddToCart', 'memuat handler quickAddToCart');
   });
 
+  r.test('renderCatalogGrid: Menu Opsional memakai harga dashboard sebagai nilai awal yang bisa diubah', () => {
+    const respon = {
+      produk: [
+        ['id', 'nama', 'stok', 'harga', 'foto_url'],
+        ['OPS1', 'Menu Opsional', 0, 18000, '']
+      ],
+      penjualan: [],
+      timestamp: 1
+    };
+    const { dom, app } = siapkanAplikasi(respon);
+
+    app.call('renderCatalogGrid');
+    const html = dom.window.__elements.productGridContainer.innerHTML;
+    r.assertIncludes(html, 'Menu Opsional', 'kartu Menu Opsional tampil');
+    r.assertIncludes(html, 'value="18000"', 'input terisi dari harga dashboard');
+    r.assertIncludes(html, 'Rp <span id="tmpHrfOPS1">18.000</span>', 'harga default ditampilkan');
+    r.assertIncludes(html, 'Harga awal dari dashboard', 'kasir diberi tahu harga bisa diubah');
+  });
+
   r.test('filterCatalogGrid: menyaring produk berdasarkan kata kunci pencarian', () => {
     const { dom, app } = siapkanAplikasi(RESPON_VALID);
 

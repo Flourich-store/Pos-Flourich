@@ -3710,11 +3710,11 @@
 
         if (isMenuOpsional) {
           // Menu Opsional sama seperti menu lain di grid. Bedanya: harga
-          // jual diisi kasir di kartu ini (di sheet hanya acuan) dan stok
-          // tidak membatasi, karena minumannya dibuat sesuai kondisi.
+          // jual memakai harga dashboard sebagai default, kasir boleh mengubah
+          // nilai sebelum ditambahkan ke keranjang, dan stok tidak membatasi.
           const hargaAcuan = harga > 0 ? harga : 0;
-          const hargaTampil = '0';
-          const nilaiHarga = '';
+          const hargaTampil = hargaAcuan.toLocaleString('id-ID');
+          const nilaiHarga = hargaAcuan > 0 ? ' value="' + hargaAcuan + '"' : '';
           html += `
           <div class="product-card menu-opsi-card" data-id="${id}" title="${safeName}">
             <div class="product-card-img-wrap">
@@ -3728,7 +3728,7 @@
               <input type="number" id="inpMenuOpsiHarga${id}" class="menu-opsi-card-harga" min="1" step="500" placeholder="mis. 15000"${nilaiHarga} onclick="event.stopPropagation()" onkeydown="if(event.key==='Enter'){event.preventDefault();tambahMenuOpsional('${id}');}" oninput="document.getElementById('tmpHrf${id}').textContent=Number(this.value||0).toLocaleString('id-ID');">
               <div class="product-card-price">Rp <span id="tmpHrf${id}">${hargaTampil}</span></div>
               <button type="button" class="btn-quick-add" onclick="event.stopPropagation(); tambahMenuOpsional('${id}')" title="Tambah ke keranjang dengan harga yang diisi"><svg class="ic" aria-hidden="true"><use href="#icon-plus"/></svg> Tambah</button>
-              <p class="menu-opsi-hint">Harga diisi kasir. Transaksi tercatat sebagai "Menu Opsional".</p>
+              <p class="menu-opsi-hint">Harga awal dari dashboard; kasir dapat mengubahnya. Transaksi tercatat sebagai "Menu Opsional".</p>
             </div>
           </div>
           `;
