@@ -11,7 +11,7 @@
   <!-- Penanda versi halaman: dipakai self-check di blok script bawah untuk
        auto-reload bila browser mobile masih menyimpan HTML lama (GitHub Pages
        meng-cache 10 menit). Naikkan BERSAMAAN dengan VERSI_HTML tiap rilis. -->
-  <meta name="app-version" content="102">
+  <meta name="app-version" content="104">
 
   <link rel="icon" type="image/png" sizes="192x192"
     href="https://lh3.googleusercontent.com/d/1kbCU9E4sSQTdBylR24DFnRvsX1cAT">
@@ -1998,7 +1998,7 @@
       };
 
       google.script.run.getPenjualanData = function () {
-        const header = ['id', 'tanggal', 'namaProduk', 'volumeMl', 'hppSatuan', 'jumlah', 'totalHarga', 'metode', 'uangDibayar', 'uangKembali', 'Modal', 'biayaOperasional', 'labaBersih'];
+        const header = ['id', 'tanggal', 'namaProduk', 'volumeMl', 'hppSatuan', 'jumlah', 'totalHarga', 'metode', 'uangDibayar', 'uangKembali', 'Modal', 'biayaOperasional', 'labaBersih', 'cabang', 'totalHargaNormal', 'totalDiskon'];
         const transactions = JSON.parse(localStorage.getItem('mock_transactions') || '[]');
         return [header, ...transactions];
       };
@@ -2074,7 +2074,10 @@
             uangKembali,
             totalModal,
             0,
-            Number(item.total || 0) - totalModal
+            Number(item.total || 0) - totalModal,
+            '',
+            item.totalHargaNormal != null ? item.totalHargaNormal : item.total,
+            item.totalDiskon != null ? item.totalDiskon : 0
           ]);
           if (prod) prod[2] -= Number(item.jumlah || 0);
         });
@@ -2340,11 +2343,13 @@
                   <th>Modal</th>
                   <th>Biaya Operasional</th>
                   <th>Laba Bersih</th>
+                  <th>Total Harga Normal</th>
+                  <th>Total Diskon</th>
                 </tr>
               </thead>
               <tbody>
                 <tr>
-                  <td colspan="14" style="text-align:center; color:#94a3b8; padding: 24px;">Memuat riwayat penjualan...
+                  <td colspan="16" style="text-align:center; color:#94a3b8; padding: 24px;">Memuat riwayat penjualan...
                   </td>
                 </tr>
               </tbody>
@@ -2409,7 +2414,7 @@
     // berkurang setelah checkout" di HP: perangkat menjalankan kode tua tanpa
     // sadar. Bila versi di server lebih baru dari versi yang berjalan, muat
     // ulang SEKALI otomatis. Penanda versi = <meta name="app-version">.
-    const VERSI_HTML = 102;
+    const VERSI_HTML = 104;
     function periksaVersiHalaman() {
       try {
         if (window.location.protocol === 'file:') return; // mode lokal: tidak relevan
@@ -3904,7 +3909,7 @@
         return;
       }
       renderTertunda = false;
-      const cached = localStorage.getItem('pos_initial_data_v3');
+      const cached = localStorage.getItem('pos_initial_data_v5');
         if (cached) {
           try {
             const parsed = JSON.parse(cached);
@@ -3914,11 +3919,11 @@
               renderInitialData(parsed);
             } else {
               console.warn("Cache lokal tidak valid (produk/penjualan bukan array), cache dibuang.");
-              localStorage.removeItem('pos_initial_data_v3');
+              localStorage.removeItem('pos_initial_data_v5');
             }
           } catch (e) {
             console.error("Gagal parse cache lokal:", e);
-            localStorage.removeItem('pos_initial_data_v3');
+            localStorage.removeItem('pos_initial_data_v5');
           }
         } else {
           console.warn("Tidak ada data di cache lokal.");
@@ -3940,7 +3945,7 @@
         console.warn("Respon getInitialData tidak berbentuk array produk/penjualan.", result);
       }
       // Simpan hasil ke localStorage
-      localStorage.setItem('pos_initial_data_v3', JSON.stringify(safeResult));
+      localStorage.setItem('pos_initial_data_v5', JSON.stringify(safeResult));
       // Perbarui UI secara sinkron dengan cache terbaru
       renderFromCache();
       // Kesempatan mengirim antrian offline: koneksi & server terbukti hidup.
@@ -3978,7 +3983,7 @@
         renderTertunda = false;
         if (cacheJson !== undefined) {
           try {
-            localStorage.setItem('pos_initial_data_v3', JSON.stringify(cacheJson));
+            localStorage.setItem('pos_initial_data_v5', JSON.stringify(cacheJson));
           } catch (e) {
             console.warn('Gagal menyimpan cache setelah login:', e);
           }
@@ -4054,7 +4059,7 @@
 
       // Sinkronkan juga cache agar render berikutnya tetap konsisten
       try {
-        const cached = localStorage.getItem('pos_initial_data_v3');
+        const cached = localStorage.getItem('pos_initial_data_v5');
         if (cached) {
           const parsed = JSON.parse(cached);
           if (parsed && Array.isArray(parsed.produk)) {
@@ -4064,7 +4069,7 @@
                 break;
               }
             }
-            localStorage.setItem('pos_initial_data_v3', JSON.stringify(parsed));
+            localStorage.setItem('pos_initial_data_v5', JSON.stringify(parsed));
           }
         }
       } catch (e) {
@@ -4292,7 +4297,7 @@
       tbodyJual.innerHTML = '';
 
       if (filteredPenjualanData.length === 0) {
-        tbodyJual.innerHTML = '<tr><td colspan="14" style="text-align:center; color:#94a3b8; padding:20px;">Tidak ada riwayat penjualan yang sesuai</td></tr>';
+        tbodyJual.innerHTML = '<tr><td colspan="16" style="text-align:center; color:#94a3b8; padding:20px;">Tidak ada riwayat penjualan yang sesuai</td></tr>';
         updatePaginationControls(0);
         return;
       }
@@ -4325,6 +4330,8 @@
           <td>${formatSelKosong(row, 10)}</td>
           <td>${formatSelKosong(row, 11)}</td>
           <td><b>${formatSelKosong(row, 12)}</b></td>
+          <td>${formatSelKosong(row, 14)}</td>
+          <td>${formatSelKosong(row, 15)}</td>
         </tr>`;
       }
       tbodyJual.innerHTML = barisHtml;

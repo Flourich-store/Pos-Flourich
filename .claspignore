@@ -16,3 +16,5 @@ icons/**
 playwright.config.js
 playwright-report/**
 test-results/**
+portfolio/**
+mobile-audit/**

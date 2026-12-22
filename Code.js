@@ -628,7 +628,9 @@ function getPenjualanData() {
       ambilKolomAngkaAtauKosong(row, peta, 'modal'),                              // Modal (kosong = tidak dihitung)
       ambilKolomAngkaAtauKosong(row, peta, 'biayaOperasional'),                   // Biaya Operasional
       ambilKolomAngkaAtauKosong(row, peta, 'labaBersih'),                         // Laba Bersih
-      ambilKolomTeks(row, peta, 'cabang', '')                                     // Cabang (kosong = belum berlabel)
+      ambilKolomTeks(row, peta, 'cabang', ''),                                    // Cabang (kosong = belum berlabel)
+      ambilKolomAngkaAtauKosong(row, peta, 'totalHargaNormal'),                   // Total Harga Normal (kosong = baris historis)
+      ambilKolomAngkaAtauKosong(row, peta, 'totalDiskon')                         // Total Diskon (kosong = baris historis)
     ]);
 
   }
@@ -660,7 +662,7 @@ function getPenjualanData() {
  * CacheService tidak tersedia (mock uji / lingkungan terbatas) → fallback aman:
  * lewat saja (perilaku sama seperti sebelumnya, tanpa cache).
  */
-var KUNCI_CACHE_AWAL = 'pos_awal_v3';
+var KUNCI_CACHE_AWAL = 'pos_awal_v5';
 // Token versi: cache kini SATU KUNCI PER CABANG, dan CacheService tidak bisa
 // menghapus berdasarkan awalan. Menulis token baru membuat SEMUA kunci lama
 // (semua cabang) tak terjangkau sekaligus; entri lamanya mati sendiri lewat TTL.
@@ -904,7 +906,10 @@ function getInitialData(limitPenjualan, cabang) {
           ambilKolomAngkaAtauKosong(row, peta, 'labaBersih'),
           // Cabang baris. Kosong = baris ditulis sebelum Fase 1 dipasang /
           // sebelum migrasi; JANGAN dianggap PUSAT.
-          cabangBaris
+          cabangBaris,
+          // Kolom audit diskon. Kosong = baris historis sebelum kolom ada.
+          ambilKolomAngkaAtauKosong(row, peta, 'totalHargaNormal'),
+          ambilKolomAngkaAtauKosong(row, peta, 'totalDiskon')
         ]);
       }
     }
@@ -2928,7 +2933,7 @@ function selaraskanNamaProduk(namaPenjualan, daftarNamaProduk) {
 const HEADER_PENJUALAN_PAYLOAD = [
   'id', 'tanggal', 'namaProduk', 'volumeMl', 'hppSatuan', 'jumlah', 'totalHarga',
   'metode', 'uangDibayar', 'uangKembali', 'modal', 'biayaOperasional', 'labaBersih',
-  'cabang'
+  'cabang', 'totalHargaNormal', 'totalDiskon'
 ];
 function headerPenjualanPayload() {
   return HEADER_PENJUALAN_PAYLOAD.slice();

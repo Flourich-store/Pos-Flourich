@@ -60,7 +60,7 @@ function stokProduk(app, id) {
 }
 
 function stokDiCache(dom, id) {
-  const raw = dom.localStorage.getItem('pos_initial_data_v3');
+  const raw = dom.localStorage.getItem('pos_initial_data_v5');
   if (!raw) return undefined;
   const parsed = JSON.parse(raw);
   const row = parsed.produk.find(x => String(x[0]) === String(id));
@@ -242,7 +242,7 @@ r.suite('Stok per cabang di UI', () => {
   r.test('stokCabang ikut tersimpan di cache lokal', () => {
     const { dom } = muat(PAYLOAD_CABANG, 'CABANG-2');
 
-    const raw = dom.localStorage.getItem('pos_initial_data_v3');
+    const raw = dom.localStorage.getItem('pos_initial_data_v5');
     const parsed = JSON.parse(raw);
     r.assertOk(parsed.stokCabang, 'cache menyimpan stokCabang');
     r.assertEq(parsed.stokCabang.stok['1'], 7, 'nilai stok cabang tersimpan');
@@ -349,9 +349,9 @@ r.suite('Stok per cabang — dropdown pemantauan', () => {
 
 r.suite('Riwayat — kolom cabang', () => {
 
-  // baris penjualan 14 kolom (indeks 13 = cabang)
-  const BARIS_CABANG = ['FR-1', '14/11/2026 15:10', 'Semangci 500 ml', 500, 11000, 1, 20000, 'QRIS', 20000, 0, 11000, 0, 9000, 'CABANG-2'];
-  const BARIS_LAMA = ['FR-2', '01/09/2026 08:00', 'Semangci 250 ml', 250, 7500, 1, 10000, 'CASH', 10000, 0, 7500, 0, 2500, ''];
+  // baris penjualan 16 kolom (indeks 13 = cabang, 14-15 = kolom diskon)
+  const BARIS_CABANG = ['FR-1', '14/11/2026 15:10', 'Semangci 500 ml', 500, 11000, 1, 20000, 'QRIS', 20000, 0, 11000, 0, 9000, 'CABANG-2', 20000, 0];
+  const BARIS_LAMA = ['FR-2', '01/09/2026 08:00', 'Semangci 250 ml', 250, 7500, 1, 10000, 'CASH', 10000, 0, 7500, 0, 2500, '', '', ''];
 
   function muatRiwayat(penjualan) {
     const dom = createDomStub();
@@ -370,10 +370,10 @@ r.suite('Riwayat — kolom cabang', () => {
     return { dom, app, tbody };
   }
 
-  r.test('setiap baris riwayat punya 14 sel, termasuk cabang transaksi', () => {
+  r.test('setiap baris riwayat punya 16 sel, termasuk cabang & kolom diskon', () => {
     const { tbody } = muatRiwayat([RESPON_VALID.penjualan[0], BARIS_CABANG]);
 
-    r.assertEq((tbody.innerHTML.match(/<td/g) || []).length, 14, '14 kolom per baris');
+    r.assertEq((tbody.innerHTML.match(/<td/g) || []).length, 16, '16 kolom per baris');
     r.assertIncludes(tbody.innerHTML, 'CABANG-2', 'nilai cabang tampil');
   });
 
@@ -384,10 +384,10 @@ r.suite('Riwayat — kolom cabang', () => {
     r.assertEq(tbody.innerHTML.indexOf('PUSAT'), -1, 'tidak menebak PUSAT');
   });
 
-  r.test('tanpa riwayat -> colspan 14 (bukan 13) supaya tabel tetap rapi', () => {
+  r.test('tanpa riwayat -> colspan 16 supaya tabel tetap rapi', () => {
     const { tbody } = muatRiwayat([RESPON_VALID.penjualan[0]]);
 
-    r.assertIncludes(tbody.innerHTML, 'colspan="14"', 'colspan menyesuaikan jumlah kolom');
+    r.assertIncludes(tbody.innerHTML, 'colspan="16"', 'colspan menyesuaikan jumlah kolom');
   });
 
 });

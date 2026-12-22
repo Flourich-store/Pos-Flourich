@@ -78,7 +78,7 @@ r.suite('Frontend — inisialisasi data produk', () => {
     const html = dom.window.__elements.productGridContainer.innerHTML;
     r.assertIncludes(html, 'Melon Asoy', 'produk terbaru dari server tampil');
     r.assertNotIncludes(html, 'Menu Opsional', 'produk lama dari cache tidak tampil');
-    r.assertArray(JSON.parse(dom.localStorage.getItem('pos_initial_data_v3')).produk, 'cache baru tersimpan');
+    r.assertArray(JSON.parse(dom.localStorage.getItem('pos_initial_data_v5')).produk, 'cache baru tersimpan');
   });
 
   r.test('REGRESI v83: payload header != panjang baris data ditolak, TIDAK crash, cache dibuang', () => {
@@ -110,11 +110,11 @@ r.suite('Frontend — inisialisasi data produk', () => {
 
   r.test('cache korup (JSON rusak) di localStorage dibuang otomatis, lalu diganti data valid', () => {
     const dom = createDomStub();
-    dom.localStorage.setItem('pos_initial_data_v3', '{{{bukan json}}');
+    dom.localStorage.setItem('pos_initial_data_v5', '{{{bukan json}}');
     loadFrontend(dom, RESPON_VALID);
     dom.triggerEvent('document', 'DOMContentLoaded');
 
-    const sekarang = dom.localStorage.getItem('pos_initial_data_v3');
+    const sekarang = dom.localStorage.getItem('pos_initial_data_v5');
     r.assertOk(sekarang, 'cache harus terisi ulang oleh data valid');
     let parsed = null;
     r.assertDoesNotThrow(() => { parsed = JSON.parse(sekarang); }, 'cache baru harus JSON valid');
@@ -123,11 +123,11 @@ r.suite('Frontend — inisialisasi data produk', () => {
 
   r.test('cache dengan struktur salah (produk bukan array) dibuang, lalu diganti data valid', () => {
     const dom = createDomStub();
-    dom.localStorage.setItem('pos_initial_data_v3', JSON.stringify({ produk: 'BUKAN-ARRAY', penjualan: [] }));
+    dom.localStorage.setItem('pos_initial_data_v5', JSON.stringify({ produk: 'BUKAN-ARRAY', penjualan: [] }));
     loadFrontend(dom, RESPON_VALID);
     dom.triggerEvent('document', 'DOMContentLoaded');
 
-    const parsed = JSON.parse(dom.localStorage.getItem('pos_initial_data_v3'));
+    const parsed = JSON.parse(dom.localStorage.getItem('pos_initial_data_v5'));
     r.assertArray(parsed.produk, 'cache baru harus punya produk berupa array');
     r.assertArray(parsed.penjualan, 'cache baru harus punya penjualan berupa array');
   });
@@ -311,8 +311,10 @@ r.suite('Frontend - struktur payload penjualan (13 kolom, konsisten header==data
     const header = hasil.penjualan[0];
     // 13 kolom inti + "cabang" di ujung (Fase 2 multi-cabang). Yang dijaga
     // test ini tetap sama: header dan setiap baris WAJIB sama panjang.
-    r.assertEq(header.length, 14, 'header 13 kolom inti + cabang');
-    r.assertEq(header[13], 'cabang', 'cabang di ujung header');
+    r.assertEq(header.length, 16, 'header 13 kolom inti + cabang + 2 kolom diskon');
+    r.assertEq(header[13], 'cabang', 'cabang tetap di indeks 13');
+    r.assertEq(header[14], 'totalHargaNormal', 'totalHargaNormal di indeks 14');
+    r.assertEq(header[15], 'totalDiskon', 'totalDiskon di indeks 15');
     for (let i = 1; i < hasil.penjualan.length; i++) {
       r.assertEq(hasil.penjualan[i].length, header.length, 'baris ' + i + ' sama panjang dengan header');
     }
@@ -348,7 +350,7 @@ const RESPON_PRODUK_7KOLOM_HPP_KOSONG = {
 function baris13(metode, extras) {
   return [
     'FR-1790566607168', '13/09/2026 06:42', 'Semangci 350 ml', 350, 9000, 1, 14000,
-    metode, 14000, 0, 9000, 0, 5000
+    metode, 14000, 0, 9000, 0, 5000, '', 14000, 0
   ].map((v, i) => (extras && i in extras ? extras[i] : v));
 }
 
@@ -389,15 +391,29 @@ r.suite('Grup B — badge metode & label versi 13 kolom (v86)', () => {
     r.assertNotIncludes(html, 'badge badge-cash', 'tidak boleh badge-cash dari kolom Jumlah');
   });
 
-  r.test('seluruh <th> tabel = 14 kolom & sebaris dengan indeks payload', () => {
+  r.test('seluruh <th> tabel = 16 kolom & sebaris dengan indeks payload', () => {
     const html = fs.readFileSync(path.join(__dirname, '..', 'index.html'), 'utf8');
     const th = html.match(/<th>[^<]*<\/th>/g) || [];
-    r.assertEq(th.length, 14, 'header tabel punya 14 <th> (13 data + Cabang)');
+    r.assertEq(th.length, 16, 'header tabel punya 16 <th> (13 data + Cabang + 2 kolom diskon)');
     const head = th.map(x => x.replace(/<\/?th>/g, '').trim());
     r.assertEq(head[7], 'Metode', 'kolom ke-8 = Metode (indeks badge)');
     r.assertEq(head[8], 'Cabang', 'kolom ke-9 = Cabang (indeks payload 13)');
     r.assertEq(head[11], 'Modal', 'kolom ke-12 = Modal');
     r.assertEq(head[13], 'Laba Bersih', 'kolom ke-14 = Laba Bersih');
+    r.assertEq(head[14], 'Total Harga Normal', 'kolom ke-15 = Total Harga Normal (indeks payload 14)');
+    r.assertEq(head[15], 'Total Diskon', 'kolom ke-16 = Total Diskon (indeks payload 15)');
+  });
+
+  r.test('Riwayat menampilkan Total Harga Normal dan Total Diskon', () => {
+    const html = renderTabel([baris13('CASH', { 6: 13500, 14: 15000, 15: 1500 })]);
+    r.assertIncludes(html, 'Rp 15.000', 'Total Harga Normal tampil');
+    r.assertIncludes(html, 'Rp 1.500', 'Total Diskon tampil');
+  });
+
+  r.test('Riwayat: baris historis tanpa kolom diskon tampil "—"', () => {
+    const html = renderTabel([baris13('CASH', { 14: '', 15: '' })]);
+    r.assertEq((html.match(/<td>—<\/td>/g) || []).length, 2,
+      'Total Harga Normal + Total Diskon kosong = 2 sel "—"');
   });
 
   r.test('P5: sel Modal/Biaya/Laba kosong di Riwayat tampil "—", bukan "Rp 0"', () => {
@@ -410,8 +426,8 @@ r.suite('Grup B — badge metode & label versi 13 kolom (v86)', () => {
     r.assertEq((html.match(/<td>—<\/td>/g) || []).length, 3,
       'HPP Satuan + Modal + Biaya kosong = 3 sel "—" polos');
     r.assertIncludes(html, '<td><b>—</b></td>', 'Laba Bersih kosong = "—" (tetap ditebalkan)');
-    r.assertEq((html.match(/Rp 0<\/td>/g) || []).length, 1,
-      '"Rp 0" hanya untuk Uang Kembali yang memang 0');
+    r.assertEq((html.match(/Rp 0<\/td>/g) || []).length, 2,
+      '"Rp 0" hanya untuk Uang Kembali dan Total Diskon yang memang 0');
   });
 
   r.test('P5: sel terisi tetap "Rp 10.500" dsb (tampilan tidak berubah)', () => {

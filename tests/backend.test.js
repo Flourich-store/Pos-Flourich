@@ -83,6 +83,14 @@ r.suite('Backend — prosesCheckout (alur normal)', () => {
     r.assertEq(initialData.produk[1][7], true, 'status diskon diteruskan ke POS');
     r.assertEq(initialData.produk[1][8], 'PERSEN', 'tipe diskon diteruskan ke POS');
     r.assertEq(initialData.produk[1][9], 10, 'nilai diskon diteruskan ke POS');
+
+    // Riwayat penjualan di POS ikut membawa dua kolom audit diskon.
+    const riwayatHeader = initialData.penjualan[0];
+    const riwayat = initialData.penjualan[1];
+    r.assertEq(riwayatHeader[14], 'totalHargaNormal', 'header totalHargaNormal di ujung payload');
+    r.assertEq(riwayatHeader[15], 'totalDiskon', 'header totalDiskon di ujung payload');
+    r.assertEq(riwayat[14], 30000, 'riwayat membawa Total Harga Normal');
+    r.assertEq(riwayat[15], 3000, 'riwayat membawa Total Diskon');
   });
 
   r.test('diskon nominal diterapkan dan konfigurasi di atas harga ditolak', () => {
@@ -357,8 +365,10 @@ r.suite('Regresi Skema Penjualan — reader berbasis NAMA HEADER (bukan posisi)'
     const { backend } = setupNyata();
     const out = backend.getPenjualanData();
 
-    r.assertEq(out[0].length, 14, 'payload 13 kolom inti + cabang');
-    r.assertEq(out[0][13], 'cabang', 'cabang di ujung payload');
+    r.assertEq(out[0].length, 16, 'payload 13 kolom inti + cabang + 2 kolom diskon');
+    r.assertEq(out[0][13], 'cabang', 'cabang di kolom 14 payload');
+    r.assertEq(out[0][14], 'totalHargaNormal', 'totalHargaNormal di ujung payload');
+    r.assertEq(out[0][15], 'totalDiskon', 'totalDiskon di ujung payload');
     const row = out[3]; // FR-0003 Wonapel 250 ml
     r.assertEq(row[2], 'Wonapel 250 ml', 'Nama Produk');
     r.assertEq(row[3], 250, 'Volume (ml) = 250 (kolom D)');
@@ -437,10 +447,12 @@ r.suite('Regresi Skema Penjualan — reader berbasis NAMA HEADER (bukan posisi)'
     r.assertEq(isi[11], 0, 'Biaya Operasional 0 (terisi) tetap angka 0, bukan ""');
     r.assertEq(isi[12], 7500, 'Laba terisi tetap angka');
 
-    // Bentuk payload: 13 kolom inti + cabang, & JSON-aman.
-    r.assertEq(out[0].length, 14, 'header 13 kolom inti + cabang');
-    r.assertEq(out[0][13], 'cabang', 'cabang di ujung header');
+    // Bentuk payload: 13 kolom inti + cabang + 2 kolom diskon, & JSON-aman.
+    r.assertEq(out[0].length, 16, 'header 13 kolom inti + cabang + 2 kolom diskon');
+    r.assertEq(out[0][13], 'cabang', 'cabang di kolom 14 header');
     r.assertEq(out[3][13], '', 'sheet belum termigrasi -> cabang kosong, bukan PUSAT');
+    r.assertEq(out[1][14], '', 'baris historis tanpa kolom diskon -> Total Harga Normal kosong');
+    r.assertEq(out[1][15], '', 'baris historis tanpa kolom diskon -> Total Diskon kosong');
     r.assertDoesNotThrow(() => JSON.parse(JSON.stringify(out)), 'payload tetap JSON-valid');
   });
 
@@ -1953,14 +1965,14 @@ r.suite('Backend — cache baca getInitialData (v89)', () => {
     const a = backend.getInitialDataBerCache(60);
     const b = backend.getInitialDataBerCache(60);
     r.assertEq(JSON.stringify(b), JSON.stringify(a), 'hasil panggilan kedua identik (dari cache)');
-    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v3') === 0), 'cache terisi setelah panggilan pertama');
+    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v5') === 0), 'cache terisi setelah panggilan pertama');
   });
 
   r.test('eksekusiAksi getInitialData memakai jalur cache', () => {
     const { backend, cache } = setup();
     const res = backend.eksekusiAksi({ action: 'getInitialData', args: [60] });
     r.assertArray(res.produk, 'payload utuh');
-    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v3') === 0), 'cache terisi via eksekusiAksi');
+    r.assertOk(Object.keys(cache).some(k => k.indexOf('pos_awal_v5') === 0), 'cache terisi via eksekusiAksi');
   });
 
   r.test('checkout MENGHAPUS cache — data stok/riwayat berikutnya selalu segar', () => {
@@ -2189,15 +2201,17 @@ r.suite('Backend — cabang di payload & cache per cabang (Fase 2)', () => {
 
   const barisJual = (id, cabang) => ([id, '01/11/2026 10:00', 'Semangci 250 ml', 250, 10000, 1, 15000, 'CASH', 15000, 0, 10000, 0, 5000].concat(cabang === undefined ? [] : [cabang]));
 
-  r.test('header payload penjualan berakhir dengan "cabang" (14 kolom)', () => {
+  r.test('header payload penjualan berakhir dengan kolom audit diskon (16 kolom)', () => {
     const { backend } = setupBackend();
     const header = backend.headerPenjualanPayload();
-    r.assertEq(header.length, 14, '13 kolom inti + cabang');
-    r.assertEq(header[13], 'cabang', 'cabang di ujung, bukan di tengah');
+    r.assertEq(header.length, 16, '13 kolom inti + cabang + 2 kolom diskon');
+    r.assertEq(header[13], 'cabang', 'cabang tetap di indeks 13');
+    r.assertEq(header[14], 'totalHargaNormal', 'totalHargaNormal di indeks 14');
+    r.assertEq(header[15], 'totalDiskon', 'totalDiskon di indeks 15');
     r.assertEq(header[6], 'totalHarga', 'kolom inti tidak bergeser');
   });
 
-  r.test('getPenjualanData mengirim cabang di indeks 13', () => {
+  r.test('getPenjualanData mengirim cabang di indeks 13 dan kolom diskon di 14-15', () => {
     const { backend } = setupBackend({
       penjualanRows: [HEADER_JUAL_14, barisJual('FR-1', 'CABANG-2')]
     });
@@ -2205,9 +2219,11 @@ r.suite('Backend — cabang di payload & cache per cabang (Fase 2)', () => {
     const hasil = backend.getPenjualanData();
 
     r.assertEq(hasil.length, 2, 'header + 1 baris');
-    r.assertEq(hasil[0].length, 14, 'header 14 kolom');
-    r.assertEq(hasil[1].length, 14, 'baris 14 kolom');
+    r.assertEq(hasil[0].length, 16, 'header 16 kolom');
+    r.assertEq(hasil[1].length, 16, 'baris 16 kolom');
     r.assertEq(hasil[1][13], 'CABANG-2', 'cabang baris terkirim');
+    r.assertEq(hasil[1][14], '', 'baris tanpa kolom audit -> Total Harga Normal kosong');
+    r.assertEq(hasil[1][15], '', 'baris tanpa kolom audit -> Total Diskon kosong');
     r.assertEq(hasil[1][6], 15000, 'Total Harga tidak bergeser');
   });
 
@@ -2216,8 +2232,10 @@ r.suite('Backend — cabang di payload & cache per cabang (Fase 2)', () => {
 
     const hasil = backend.getPenjualanData();
 
-    r.assertEq(hasil[1].length, 14, 'baris tetap 14 kolom (cabang kosong)');
+    r.assertEq(hasil[1].length, 16, 'baris tetap 16 kolom (cabang & diskon kosong)');
     r.assertEq(hasil[1][13], '', 'cabang kosong, BUKAN PUSAT');
+    r.assertEq(hasil[1][14], '', 'Total Harga Normal kosong untuk baris lama');
+    r.assertEq(hasil[1][15], '', 'Total Diskon kosong untuk baris lama');
     r.assertEq(hasil[1][6], 15000, 'Total Harga tetap di indeks 6');
     r.assertEq(hasil[1][0], 'FR-2', 'ID tetap di indeks 0');
   });
@@ -2302,7 +2320,7 @@ r.suite('Backend — cabang di payload & cache per cabang (Fase 2)', () => {
     r.assertEq(res.status, true, 'login sukses');
     r.assertEq(res.cabang, 'CABANG-2', 'cabang user dikembalikan');
     r.assertEq(res.dataAwal.cabang, 'CABANG-2', 'data awal dibuat untuk cabang user');
-    const kunci = Object.keys(gas.scriptRuntime.__cacheStore).filter(k => k.indexOf('pos_awal_v3') === 0);
+    const kunci = Object.keys(gas.scriptRuntime.__cacheStore).filter(k => k.indexOf('pos_awal_v5') === 0);
     r.assertOk(kunci.some(k => k.indexOf('cabang-2') !== -1), 'kunci cache memuat cabang user');
   });
 
