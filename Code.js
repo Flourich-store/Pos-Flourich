@@ -2048,6 +2048,12 @@ const ROLE_PENGAWAS = 'PENGAWAS';
 /** Sheet stok per cabang: "ID Produk | PUSAT | <cabang lain...>". */
 const NAMA_SHEET_STOK_CABANG = 'Stok_Cabang';
 
+/** Sheet stok khusus cabang CABANG-2: "ID Produk | Nama Produk | Stok". */
+const NAMA_SHEET_STOK_CABANG2 = 'Stok_Cabang2';
+
+/** Cabang yang stoknya dicatat di sheet terpisah Stok_Cabang2. */
+const CABANG_STOK_TERPISAH = 'CABANG-2';
+
 /** Normalisasi nama header: lowercase + spasi:raporation tunggal. */
 function _normHeader(h) {
   return String(h == null ? '' : h).toLowerCase().replace(/\s+/g, ' ').trim();
@@ -2399,6 +2405,103 @@ function _petaStokCabang(sh) {
 }
 
 /**
+ * Apakah cabang ini memakai sheet stok terpisah Stok_Cabang2.
+ * Hanya CABANG-2 yang dipisah; cabang lain tetap memakai kolom Stok_Cabang.
+ */
+function _cabangStokTerpisah(cabang) {
+  return _normHeader(cabang || '') === _normHeader(CABANG_STOK_TERPISAH);
+}
+
+/**
+ * Baca sheet Stok_Cabang2: "ID Produk | Nama Produk | Stok".
+ * Sel Stok yang kosong tidak masuk peta stok (belum diisi != 0).
+ */
+function _bacaSheetStokCabang2(ss) {
+  const out = { adaSheet: false, adaKolom: false, sh: null, peta: null, stok: {}, barisPerId: new Map(), semuaId: [] };
+  if (!ss) return out;
+  let sh = null;
+  try { sh = ss.getSheetByName(NAMA_SHEET_STOK_CABANG2); } catch (e) { sh = null; }
+  if (!sh) return out;
+  out.adaSheet = true;
+  out.sh = sh;
+  const peta = petaKolomProdukSheet(sh);
+  if (peta.col.id === undefined || peta.col.stok === undefined) return out;
+  out.adaKolom = true;
+  out.peta = peta;
+
+  const lastRow = sh.getLastRow();
+  if (lastRow < 2) return out;
+  const lebar = Math.max(sh.getMaxColumns(), peta.col.id + 1, peta.col.stok + 1);
+  const data = sh.getRange(2, 1, lastRow - 1, lebar).getValues();
+  for (let i = 0; i < data.length; i++) {
+    const id = String(ambilKolom(data[i], peta, 'id', '') || '').trim();
+    if (!id) continue;
+    out.semuaId.push(id);
+    const kunci = _normHeader(id);
+    if (!out.barisPerId.has(kunci)) out.barisPerId.set(kunci, i + 2);
+    const mentah = data[i][peta.col.stok];
+    const teks = String(mentah == null ? '' : mentah).trim();
+    if (teks === '') continue;
+    const n = parseAngkaToleran(teks);
+    if (Number.isFinite(n)) out.stok[id] = n;
+  }
+  return out;
+}
+
+/**
+ * Ubah kolom Stok di sheet Stok_Cabang2.
+ * @return {Object|null} null bila sheet belum ada -> pemanggil memakai Stok_Cabang lama.
+ */
+function _ubahStokCabang2(ss, deltaPerId) {
+  const info = _bacaSheetStokCabang2(ss);
+  if (!info.adaSheet) return null;
+
+  const hasil = { ok: false, alasan: '', ditulis: 0, dilewati: [] };
+  if (!info.adaKolom) {
+    hasil.alasan = 'kolom "ID Produk"/"Stok" tidak ada di ' + NAMA_SHEET_STOK_CABANG2;
+    return hasil;
+  }
+
+  const jumlah = deltaPerId instanceof Map ? deltaPerId.size : 0;
+  if (!jumlah) { hasil.ok = true; return hasil; }
+
+  const sh = info.sh;
+  const peta = info.peta;
+  const lastRow = sh.getLastRow();
+  if (lastRow < 2) { hasil.alasan = NAMA_SHEET_STOK_CABANG2 + ' belum berisi data'; return hasil; }
+
+  const lebar = Math.max(sh.getMaxColumns(), peta.col.id + 1, peta.col.stok + 1);
+  const data = sh.getRange(2, 1, lastRow - 1, lebar).getValues();
+  const tulis = [];
+  deltaPerId.forEach((delta, id) => {
+    const kunci = _normHeader(id);
+    const baris = info.barisPerId.get(kunci);
+    if (baris === undefined) { hasil.dilewati.push(kunci + ': tidak ada di ' + NAMA_SHEET_STOK_CABANG2); return; }
+    const mentah = data[baris - 2][peta.col.stok];
+    if (String(mentah == null ? '' : mentah).trim() === '') {
+      hasil.dilewati.push(kunci + ': stok cabang kosong');
+      return;
+    }
+    const sekarang = parseAngkaToleran(mentah);
+    if (!Number.isFinite(sekarang)) { hasil.dilewati.push(kunci + ': stok bukan angka'); return; }
+    tulis.push({ baris: baris, nilai: sekarang + Number(delta) });
+  });
+
+  tulis.sort((a, b) => a.baris - b.baris);
+  let k = 0;
+  while (k < tulis.length) {
+    let m = k;
+    while (m + 1 < tulis.length && tulis[m + 1].baris === tulis[m].baris + 1) m++;
+    const bagian = tulis.slice(k, m + 1).map(t => [t.nilai]);
+    sh.getRange(tulis[k].baris, peta.col.stok + 1, bagian.length, 1).setValues(bagian);
+    hasil.ditulis += bagian.length;
+    k = m + 1;
+  }
+  hasil.ok = true;
+  return hasil;
+}
+
+/**
  * Ubah stok cabang untuk sekumpulan produk.
  * @param {Object} ss spreadsheet
  * @param {string} cabang nama cabang (header kolom)
@@ -2410,6 +2513,11 @@ function _ubahStokCabang(ss, cabang, deltaPerId) {
 
   const namaCabang = _normHeader(cabang || '');
   if (!namaCabang) { hasil.alasan = 'tanpa konteks cabang'; return hasil; }
+
+  if (_cabangStokTerpisah(namaCabang)) {
+    const hasil2 = _ubahStokCabang2(ss, deltaPerId);
+    if (hasil2 !== null) return hasil2;
+  }
 
   let sh = null;
   try { sh = ss.getSheetByName(NAMA_SHEET_STOK_CABANG); } catch (e) { sh = null; }
@@ -2495,7 +2603,14 @@ function _sinkronTotalStokDariCabang(ss) {
 
   const petaStok = _petaStokCabang(shStok);
   if (petaStok.idxId < 0) { hasil.alasan = 'kolom "ID Produk" tidak ada di ' + NAMA_SHEET_STOK_CABANG; return hasil; }
-  const kolomCabang = Object.keys(petaStok.kolomCabang);
+  let kolomCabang = Object.keys(petaStok.kolomCabang);
+  // Bila Stok_Cabang2 sudah dipakai, kolom CABANG-2 lama di Stok_Cabang
+  // diabaikan: stok CABANG-2 tidak dijumlahkan ke Produk.Stok (Produk.Stok
+  // adalah stok PUSAT; total semua cabang dihitung saat payload pemantau).
+  const infoCabang2 = _bacaSheetStokCabang2(ss);
+  if (infoCabang2.adaSheet && infoCabang2.adaKolom) {
+    kolomCabang = kolomCabang.filter(k => k !== _normHeader(CABANG_STOK_TERPISAH));
+  }
   if (!kolomCabang.length) { hasil.alasan = 'belum ada kolom cabang di ' + NAMA_SHEET_STOK_CABANG; return hasil; }
 
   const lastRowStok = shStok.getLastRow();
@@ -2570,6 +2685,23 @@ function _stokCabangUntukPayload(ss, cabang) {
   const c = _normHeader(cabang || '');
   if (!c) return out;
 
+  // CABANG-2 membaca sheet terpisah Stok_Cabang2. Baris yang Stok-nya masih
+  // kosong dianggap 0 untuk cabang ini (bukan fallback ke stok PUSAT), supaya
+  // kasir CABANG-2 tidak bisa menjual stok milik PUSAT.
+  if (_cabangStokTerpisah(c)) {
+    const info2 = _bacaSheetStokCabang2(ss);
+    if (info2.adaSheet) {
+      out.adaSheet = true;
+      out.adaKolom = info2.adaKolom;
+      out.sumber = NAMA_SHEET_STOK_CABANG2;
+      if (!info2.adaKolom) return out;
+      for (const id of info2.semuaId) {
+        out.stok[id] = Object.prototype.hasOwnProperty.call(info2.stok, id) ? info2.stok[id] : 0;
+      }
+      return out;
+    }
+  }
+
   let sh = null;
   try { sh = ss.getSheetByName(NAMA_SHEET_STOK_CABANG); } catch (e) { sh = null; }
   if (!sh) return out;
@@ -2613,46 +2745,74 @@ function _stokCabangUntukPayload(ss, cabang) {
  */
 function _stokSemuaCabangPayload(ss) {
   const out = { adaSheet: false, daftarCabang: [], stok: {}, total: {} };
+  const info2 = _bacaSheetStokCabang2(ss);
 
   let sh = null;
   try { sh = ss.getSheetByName(NAMA_SHEET_STOK_CABANG); } catch (e) { sh = null; }
-  if (!sh) return out;
+  if (sh) {
+    const peta = _petaStokCabang(sh);
+    if (peta.idxId >= 0) {
+      out.adaSheet = true;
+      const kunciCabang = Object.keys(peta.kolomCabang);
+      const namaTampil = {};
+      kunciCabang.forEach(function (kunci) {
+        const asli = String(peta.header[peta.kolomCabang[kunci]] == null ? '' : peta.header[peta.kolomCabang[kunci]]).trim();
+        namaTampil[kunci] = asli || kunci.toUpperCase();
+        out.stok[namaTampil[kunci]] = {};
+        out.daftarCabang.push(namaTampil[kunci]);
+      });
 
-  const peta = _petaStokCabang(sh);
-  if (peta.idxId < 0) return out;
-  out.adaSheet = true;
+      const lastRow = sh.getLastRow();
+      if (lastRow >= 2) {
+        const lebar = Math.max(sh.getMaxColumns(), peta.idxId + 1);
+        const data = sh.getRange(2, 1, lastRow - 1, lebar).getValues();
+        for (const r of data) {
+          const id = String(r[peta.idxId] == null ? '' : r[peta.idxId]).trim();
+          if (!id) continue;
+          for (const kunci of kunciCabang) {
+            const sel = r[peta.kolomCabang[kunci]];
+            const teks = String(sel == null ? '' : sel).trim();
+            if (teks === '') continue;
+            const n = parseAngkaToleran(teks);
+            if (Number.isFinite(n)) out.stok[namaTampil[kunci]][id] = n;
+          }
+        }
+      }
+    }
+  }
 
-  const kunciCabang = Object.keys(peta.kolomCabang);
-  const namaTampil = {};
-  kunciCabang.forEach(function (kunci) {
-    const asli = String(peta.header[peta.kolomCabang[kunci]] == null ? '' : peta.header[peta.kolomCabang[kunci]]).trim();
-    namaTampil[kunci] = asli || kunci.toUpperCase();
-    out.stok[namaTampil[kunci]] = {};
-    out.daftarCabang.push(namaTampil[kunci]);
-  });
+  // CABANG-2 memakai sheet Stok_Cabang2; nilainya menggantikan kolom
+  // CABANG-2 lama di Stok_Cabang (bila keduanya ada).
+  if (info2.adaSheet && info2.adaKolom) {
+    out.adaSheet = true;
+    let nama = null;
+    for (const ada of out.daftarCabang) {
+      if (_normHeader(ada) === _normHeader(CABANG_STOK_TERPISAH)) { nama = ada; break; }
+    }
+    if (!nama) { nama = CABANG_STOK_TERPISAH; out.daftarCabang.push(nama); }
+    out.stok[nama] = {};
+    for (const id of Object.keys(info2.stok)) out.stok[nama][id] = info2.stok[id];
+  }
 
-  const lastRow = sh.getLastRow();
-  if (lastRow < 2) return out;
-
-  const lebar = Math.max(sh.getMaxColumns(), peta.idxId + 1);
-  const data = sh.getRange(2, 1, lastRow - 1, lebar).getValues();
-  for (const r of data) {
-    const id = String(r[peta.idxId] == null ? '' : r[peta.idxId]).trim();
-    if (!id) continue;
+  // TOTAL dihitung dari gabungan semua cabang yang tampil.
+  const semuaId = new Set();
+  for (const cab of out.daftarCabang) {
+    for (const id of Object.keys(out.stok[cab] || {})) semuaId.add(id);
+  }
+  semuaId.forEach(function (id) {
     let jumlah = 0;
     let adaNilai = false;
-    for (const kunci of kunciCabang) {
-      const sel = r[peta.kolomCabang[kunci]];
-      const teks = String(sel == null ? '' : sel).trim();
-      if (teks === '') continue;
-      const n = parseAngkaToleran(teks);
+    for (const cab of out.daftarCabang) {
+      const peta = out.stok[cab] || {};
+      if (!Object.prototype.hasOwnProperty.call(peta, id)) continue;
+      const n = Number(peta[id]);
       if (!Number.isFinite(n)) continue;
-      out.stok[namaTampil[kunci]][id] = n;
       jumlah += n;
       adaNilai = true;
     }
     if (adaNilai) out.total[id] = jumlah;
-  }
+  });
+
   return out;
 }
 
@@ -2665,7 +2825,7 @@ function getStokCabang(cabang) {
     out.pesan = 'Sebutkan cabang, mis. getStokCabang("PUSAT").';
   } else if (!out.adaSheet) {
     out.status = 'batal';
-    out.pesan = 'Sheet ' + NAMA_SHEET_STOK_CABANG + ' belum ada.';
+    out.pesan = 'Sheet ' + NAMA_SHEET_STOK_CABANG + ' / ' + NAMA_SHEET_STOK_CABANG2 + ' belum ada.';
   } else if (!out.adaKolom) {
     out.status = 'batal';
     out.pesan = 'Kolom cabang "' + out.cabang + '" belum ada di ' + NAMA_SHEET_STOK_CABANG + '.';
@@ -2824,7 +2984,11 @@ function rekonsiliasiStokCabang() {
       return out;
     }
 
-    const kolomCabang = Object.keys(petaStok.kolomCabang);
+    let kolomCabang = Object.keys(petaStok.kolomCabang);
+    const infoCabang2 = _bacaSheetStokCabang2(ss);
+    if (infoCabang2.adaSheet && infoCabang2.adaKolom) {
+      kolomCabang = kolomCabang.filter(k => k !== _normHeader(CABANG_STOK_TERPISAH));
+    }
 
     const stokPerId = new Map();
     const lastRowStok = shStok.getLastRow();

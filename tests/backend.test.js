@@ -3068,4 +3068,104 @@ r.suite('POS products follow spreadsheet data', () => {
   });
 });
 
+
+// ════════════════════════════════════════════════════════════════
+// STOK CABANG-2 TERPISAH (sheet "Stok_Cabang2")
+//
+// CABANG-2 membaca & mencatat stok di Stok_Cabang2, bukan di kolom
+// CABANG-2 sheet Stok_Cabang. Produk.Stok tetap stok PUSAT.
+// ════════════════════════════════════════════════════════════════
+
+r.suite('Backend — stok CABANG-2 dari sheet Stok_Cabang2', () => {
+
+  const H14 = [
+    'ID Transaksi', 'Tanggal', 'Nama Produk', 'Volume (ml)', 'HPP Satuan', 'Jumlah', 'Total Harga',
+    'Metode Pembayaran', 'Uang Dibayar', 'Uang Kembali', 'Modal', 'Biaya Operasional', 'Laba bersih', 'Cabang'
+  ];
+  const USER_KASIR = [
+    ['username', 'password', 'role', 'Cabang'],
+    ['kasir', 'kasir123', 'KASIR', 'CABANG-2']
+  ];
+  const CART = [{ id: '1', nama: 'Semangci 250 ml', jumlah: 2, total: 30000 }];
+
+  function setup() {
+    const s = setupBackend({ penjualanRows: [H14], userRows: USER_KASIR });
+    const sh1 = s.spreadsheet.insertSheet('Stok_Cabang');
+    sh1.getRange(1, 1, 3, 3).setValues([
+      ['ID Produk', 'PUSAT', 'CABANG-2'],
+      ['1', 40, 10],
+      ['2', 27, 3]
+    ]);
+    const sh2 = s.spreadsheet.insertSheet('Stok_Cabang2');
+    sh2.getRange(1, 1, 3, 3).setValues([
+      ['ID Produk', 'Nama Produk', 'Stok'],
+      ['1', 'Semangci 250 ml', 7],
+      ['2', 'Wonapel 250 ml', '']
+    ]);
+    s.stokSheet = sh1;
+    s.stok2Sheet = sh2;
+    return s;
+  }
+
+  r.test('POS CABANG-2 membaca Stok_Cabang2; sel kosong = 0, bukan stok PUSAT', () => {
+    const s = setup();
+
+    const cab2 = s.backend.getInitialData(60, 'CABANG-2');
+    r.assertEq(cab2.stokCabang.adaSheet, true, 'sheet terdeteksi');
+    r.assertEq(cab2.stokCabang.adaKolom, true, 'kolom Stok terdeteksi');
+    r.assertEq(cab2.stokCabang.stok['1'], 7, 'produk 1 dari Stok_Cabang2');
+    r.assertEq(cab2.stokCabang.stok['2'], 0, 'sel kosong di Stok_Cabang2 = 0');
+
+    const pusat = s.backend.getInitialData(60, 'PUSAT');
+    r.assertEq(pusat.stokCabang.stok['1'], 40, 'PUSAT tetap dari Stok_Cabang');
+    r.assertEq(pusat.stokCabang.stok['2'], 27, 'PUSAT produk 2 tetap');
+  });
+
+  r.test('checkout CABANG-2 mengurangi Stok_Cabang2; PUSAT dan Produk.Stok tidak berubah', () => {
+    const s = setup();
+
+    const res = s.backend.prosesCheckout(CART, 'CASH', 50000, { username: 'kasir' });
+
+    r.assertEq(res.status, 'success', 'checkout sukses');
+    r.assertEq(s.stok2Sheet.getRange(2, 3).getValue(), 5, 'Stok_Cabang2: 7 -> 5');
+    r.assertEq(s.stokSheet.getRange(2, 2).getValue(), 40, 'PUSAT tidak berubah');
+    r.assertEq(s.stokSheet.getRange(2, 3).getValue(), 10, 'kolom CABANG-2 lama tidak disentuh');
+    r.assertEq(s.spreadsheet.__produk.__rows()[1][2], 40, 'Produk.Stok tetap stok PUSAT');
+    const jual = s.spreadsheet.__penjualan.__rows();
+    r.assertEq(jual.length, 2, 'penjualan tetap tercatat di sheet Penjualan');
+    r.assertEq(jual[1][13], 'CABANG-2', 'cabang transaksi CABANG-2');
+  });
+
+  r.test('tambah stok CABANG-2 menambah Stok_Cabang2; PUSAT dan Produk.Stok tidak berubah', () => {
+    const s = setup();
+
+    s.backend.tambahStokProduk('1', 5, 'KASIR', 'CABANG-2');
+
+    r.assertEq(s.stok2Sheet.getRange(2, 3).getValue(), 12, 'Stok_Cabang2: 7 -> 12');
+    r.assertEq(s.stokSheet.getRange(2, 2).getValue(), 40, 'PUSAT tidak berubah');
+    r.assertEq(s.stokSheet.getRange(2, 3).getValue(), 10, 'kolom CABANG-2 lama tidak berubah');
+    r.assertEq(s.spreadsheet.__produk.__rows()[1][2], 40, 'Produk.Stok tetap stok PUSAT');
+  });
+
+  r.test('pemantau melihat PUSAT + CABANG-2 digabung, total = jumlah keduanya', () => {
+    const s = setup();
+
+    const out = s.backend.getInitialData(60, '');
+    const sc = out.stokCabangSemua;
+
+    r.assertEq(sc.adaSheet, true, 'sheet terdeteksi');
+    r.assertEq(sc.daftarCabang.join(','), 'PUSAT,CABANG-2', 'dua cabang tampil');
+    r.assertEq(sc.stok['PUSAT']['1'], 40, 'PUSAT produk 1');
+    r.assertEq(sc.stok['CABANG-2']['1'], 7, 'CABANG-2 produk 1 dari Stok_Cabang2');
+    r.assertEq(
+      Object.prototype.hasOwnProperty.call(sc.stok['CABANG-2'], '2'),
+      false,
+      'sel kosong Stok_Cabang2 tidak dikirim ke pemantau'
+    );
+    r.assertEq(sc.total['1'], 47, 'total = 40 + 7');
+    r.assertEq(sc.total['2'], 27, 'total produk 2 = PUSAT 27');
+  });
+
+});
+
 r.run('Backend Code.js').then(ok => { process.exit(ok ? 0 : 1); });
